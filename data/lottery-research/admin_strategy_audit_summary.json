@@ -1,0 +1,207 @@
+{
+  "elapsed_sec": 5.55,
+  "subspace_audit": {
+    "total_645_combinations": 8145060,
+    "pool_13_to_45_combinations": 1107568,
+    "any_hard_filter_valid": 20725,
+    "any_hard_filter_share_pct": 0.2544,
+    "archetype_1_feasible": 17217,
+    "archetype_2_feasible": 156,
+    "archetype_3_feasible": 13600,
+    "archetype_4_feasible": 146,
+    "archetype_5_feasible": 569
+  },
+  "historical_draws_satisfying_hard_filters": {
+    "count": 3,
+    "total_draws": 1251,
+    "observed_pct": 0.24,
+    "draw_numbers": [
+      228,
+      369,
+      1062
+    ]
+  },
+  "oos_walk_forward_backtest": {
+    "draws_tested": 1131,
+    "tickets_tested": 5655,
+    "total_cost_krw": 5655000,
+    "gross_winnings_krw": 1020000,
+    "realized_roi_pct": -81.96,
+    "obs_mean_matches_per_ticket": 0.8117,
+    "exp_mean_matches_per_ticket": 0.8,
+    "match_distribution_obs": {
+      "0": 2187,
+      "1": 2494,
+      "2": 833,
+      "3": 134,
+      "4": 7,
+      "5": 0,
+      "6": 0
+    },
+    "match_distribution_exp": {
+      "0": 2265.2,
+      "1": 2398.4,
+      "2": 856.6,
+      "3": 126.9,
+      "4": 7.7,
+      "5": 0.2,
+      "6": 0.0
+    },
+    "prize_tiers": {
+      "rank1": 0,
+      "rank2": 0,
+      "rank3": 0,
+      "rank4": 7,
+      "rank5": 134,
+      "none": 5514
+    },
+    "per_set_mean_matches": [
+      0.84,
+      0.7737,
+      0.8232,
+      0.8134,
+      0.8081
+    ],
+    "per_set_distinct_combos_over_1131_weeks": [
+      925,
+      144,
+      815,
+      93,
+      291
+    ],
+    "fallback_count": 2,
+    "set4_contains_hardcoded_18_pct": 27.32,
+    "set4_contains_hardcoded_45_pct": 68.08,
+    "portfolio_mean_unique_balls": 15.56,
+    "random_5sets_mean_unique_balls": 22.98,
+    "portfolio_mean_pairwise_overlap": 2.316,
+    "random_5sets_mean_pairwise_overlap": 0.804,
+    "portfolio_max_pairwise_overlap_ge4_weeks_pct": 79.49
+  },
+  "oos_factor_predictive_power": {
+    "baseline_pct": 13.333,
+    "prev1_carryover": {
+      "hits": 923,
+      "opps": 6786,
+      "rate_pct": 13.602,
+      "z": 0.65
+    },
+    "hot30_ge6": {
+      "hits": 1405,
+      "opps": 10311,
+      "rate_pct": 13.626,
+      "z": 0.875
+    },
+    "hot120_ge19": {
+      "hits": 1665,
+      "opps": 12690,
+      "rate_pct": 13.121,
+      "z": -0.705
+    },
+    "overdue_ge12": {
+      "hits": 1208,
+      "opps": 9164,
+      "rate_pct": 13.182,
+      "z": -0.426
+    }
+  },
+  "modern_300_pari_mutuel_model": {
+    "mean_sales_eok": 1110.39,
+    "mean_tickets_millions": 111.04,
+    "mean_1st_pool_eok": 266.33,
+    "lambda_auto_per_combo": 8.94,
+    "lambda_manual_plus_semi_avg": 4.54,
+    "auto_winner_share_pct": 66.33,
+    "manual_winner_share_pct": 30.06,
+    "semi_winner_share_pct": 3.61,
+    "sales_normalized_by_high32": {
+      "h32_0": {
+        "n_draws": 28,
+        "mean_norm_manual_winners": 5.86,
+        "median_norm_manual_winners": 4.13,
+        "mean_norm_auto_winners": 8.21,
+        "sales_adjusted_1st_prize_eok": 21.18
+      },
+      "h32_1": {
+        "n_draws": 81,
+        "mean_norm_manual_winners": 4.12,
+        "median_norm_manual_winners": 2.79,
+        "mean_norm_auto_winners": 9.11,
+        "sales_adjusted_1st_prize_eok": 25.05
+      },
+      "h32_2": {
+        "n_draws": 120,
+        "mean_norm_manual_winners": 4.15,
+        "median_norm_manual_winners": 3.16,
+        "mean_norm_auto_winners": 9.66,
+        "sales_adjusted_1st_prize_eok": 23.37
+      },
+      "h32_3": {
+        "n_draws": 57,
+        "mean_norm_manual_winners": 3.53,
+        "median_norm_manual_winners": 2.9,
+        "mean_norm_auto_winners": 9.2,
+        "sales_adjusted_1st_prize_eok": 25.22
+      },
+      "h32_4plus": {
+        "n_draws": 14,
+        "mean_norm_manual_winners": 4.04,
+        "median_norm_manual_winners": 2.96,
+        "mean_norm_auto_winners": 8.36,
+        "sales_adjusted_1st_prize_eok": 27.32
+      }
+    },
+    "ev_per_1000_krw_scenarios": {
+      "crowded_birthday_manual_lam18": {
+        "expected_1st_prize_if_hit_eok_gross": 9.88,
+        "expected_1st_prize_if_hit_eok_net": 6.95,
+        "ev_1st_tier_krw_gross": 121.36,
+        "ev_total_ticket_krw_gross": 383.75,
+        "ev_total_ticket_krw_after_tax": 338.63,
+        "net_roi_after_tax_pct": -66.14
+      },
+      "average_auto_quick_pick": {
+        "expected_1st_prize_if_hit_eok_gross": 19.75,
+        "expected_1st_prize_if_hit_eok_net": 13.56,
+        "ev_1st_tier_krw_gross": 242.51,
+        "ev_total_ticket_krw_gross": 504.9,
+        "ev_total_ticket_krw_after_tax": 419.8,
+        "net_roi_after_tax_pct": -58.02
+      },
+      "strategy1_ideal_zero_manual_solo": {
+        "expected_1st_prize_if_hit_eok_gross": 28.2,
+        "expected_1st_prize_if_hit_eok_net": 19.22,
+        "ev_1st_tier_krw_gross": 346.23,
+        "ev_total_ticket_krw_gross": 608.63,
+        "ev_total_ticket_krw_after_tax": 489.3,
+        "net_roi_after_tax_pct": -51.07
+      },
+      "strategy1_shared_with_3_copiers": {
+        "expected_1st_prize_if_hit_eok_gross": 20.94,
+        "expected_1st_prize_if_hit_eok_net": 14.36,
+        "ev_1st_tier_krw_gross": 257.09,
+        "ev_total_ticket_krw_gross": 519.48,
+        "ev_total_ticket_krw_after_tax": 429.57,
+        "net_roi_after_tax_pct": -57.04
+      },
+      "strategy1_shared_with_10_copiers": {
+        "expected_1st_prize_if_hit_eok_gross": 13.33,
+        "expected_1st_prize_if_hit_eok_net": 9.26,
+        "ev_1st_tier_krw_gross": 163.63,
+        "ev_total_ticket_krw_gross": 426.02,
+        "ev_total_ticket_krw_after_tax": 366.95,
+        "net_roi_after_tax_pct": -63.3
+      },
+      "strategy1_shared_with_30_copiers": {
+        "expected_1st_prize_if_hit_eok_gross": 6.62,
+        "expected_1st_prize_if_hit_eok_net": 4.77,
+        "ev_1st_tier_krw_gross": 81.31,
+        "ev_total_ticket_krw_gross": 343.71,
+        "ev_total_ticket_krw_after_tax": 311.8,
+        "net_roi_after_tax_pct": -68.82
+      }
+    },
+    "lower_tiers_2_to_5_ev_gross_krw": 262.39,
+    "lower_tiers_2_to_5_ev_net_krw": 253.27
+  }
+}

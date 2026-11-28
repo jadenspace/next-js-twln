@@ -15,6 +15,8 @@ export async function GET(request: NextRequest) {
 
     const targetBaseDraw =
       Number(request.nextUrl.searchParams.get("baseDraw")) || undefined;
+    const customSeed =
+      request.nextUrl.searchParams.get("seed")?.trim() || undefined;
 
     const allDraws: LottoDraw[] = [];
     const PAGE_SIZE = 1000;
@@ -47,8 +49,12 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    const payload = buildWeeklyStrategyLabData(allDraws);
-    return NextResponse.json(payload);
+    const payload = buildWeeklyStrategyLabData(allDraws, { seed: customSeed });
+    return NextResponse.json(payload, {
+      headers: {
+        "Cache-Control": "no-store",
+      },
+    });
   } catch (error) {
     return unexpectedErrorResponse("api/admin/lotto-strategy-lab", error);
   }

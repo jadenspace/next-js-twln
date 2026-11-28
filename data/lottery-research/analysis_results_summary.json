@@ -1,0 +1,1099 @@
+{
+  "generated_at": "2026-11-28T11:58:44+0900",
+  "elapsed_seconds": 18.34,
+  "cohorts": {
+    "KR_Venus_645": {
+      "name": "KR_Venus_645",
+      "T": 989,
+      "V": 45,
+      "k": 6,
+      "uniformity": {
+        "exact_finite_pool_chi2": 34.062,
+        "df": 44,
+        "pvalue": 0.8597,
+        "entropy_bits": 5.488198,
+        "max_entropy_bits": 5.491853,
+        "entropy_deficit_bits": 0.003655,
+        "max_ball_relative_deviation_pct": 14.51,
+        "hottest_3_balls": [
+          {
+            "ball": 34,
+            "count": 151,
+            "z": 1.79
+          },
+          {
+            "ball": 13,
+            "count": 151,
+            "z": 1.79
+          },
+          {
+            "ball": 12,
+            "count": 150,
+            "z": 1.7
+          }
+        ],
+        "coldest_3_balls": [
+          {
+            "ball": 9,
+            "count": 114,
+            "z": -1.67
+          },
+          {
+            "ball": 25,
+            "count": 115,
+            "z": -1.58
+          },
+          {
+            "ball": 32,
+            "count": 118,
+            "z": -1.3
+          }
+        ]
+      },
+      "physical_ink_aerodynamics": {
+        "ink_mass_pearson_r": 0.0885,
+        "ink_mass_pvalue": 0.5633,
+        "ball_index_spearman_rho": -0.0052,
+        "ball_index_pvalue": 0.9729,
+        "one_vs_two_digit_z": -1.6822,
+        "one_vs_two_digit_pvalue": 0.0925,
+        "obs_1digit_share": 0.19178,
+        "exp_1digit_share": 0.2
+      },
+      "rmt_intra_draw_spacing": {
+        "empirical_gap_ratio": 0.44183,
+        "hypergeom_null_gap_ratio": 0.44067,
+        "z_vs_hypergeom": 0.2511,
+        "pvalue_vs_hypergeom": 0.8017,
+        "gue_reference": 0.5996,
+        "poisson_reference": 0.3863
+      },
+      "rmt_covariance_spectrum": {
+        "T": 989,
+        "V_eff": 44,
+        "mp_theoretical_upper": 1.4663,
+        "mp_theoretical_lower": 0.6226,
+        "empirical_lambda_max": 1.4101,
+        "empirical_lambda_min": 0.6569,
+        "mc_lambda_max_mean": 1.4265,
+        "mc_lambda_max_95pct": 1.473,
+        "lambda_max_pvalue": 0.7242,
+        "empirical_bulk_gap_ratio": 0.5408,
+        "mc_bulk_gap_ratio_mean": 0.5304,
+        "goe_reference": 0.5307,
+        "gue_riemann_reference": 0.5996,
+        "poisson_reference": 0.3863
+      },
+      "riemann_zeta_probe": {
+        "sup_zeta_amplitude": 1.5303,
+        "dominant_riemann_zero_gamma": 48.0052,
+        "mc_sup_95pct": 2.3468,
+        "sup_pvalue": 0.8254
+      },
+      "fourier_periodicity": {
+        "fisher_g": 0.01878,
+        "fisher_pvalue": 0.0423,
+        "dominant_period_draws": 13.55,
+        "normalized_power_at_operational_cycles": {
+          "period_4.0d": 0.786,
+          "period_13.0d": 0.146,
+          "period_26.0d": 0.015,
+          "period_52.18d": 2.774
+        }
+      },
+      "serial_memory": {
+        "overlap_mean": 0.8188,
+        "overlap_expected": 0.8,
+        "overlap_chi2": 1.1869,
+        "overlap_pvalue": 0.7561,
+        "sum_lag1_r": -0.0263,
+        "sum_lag1_pvalue": 0.4081,
+        "dfa_hurst_sum": 0.4748,
+        "dfa_hurst_ac": 0.4429
+      },
+      "sum_stats": {
+        "mean": 138.272,
+        "theoretical_mean": 138.0,
+        "sd": 30.032,
+        "theoretical_sd": 29.95
+      },
+      "counts": [
+        136,
+        118,
+        132,
+        123,
+        120,
+        132,
+        135,
+        128,
+        114,
+        131,
+        133,
+        150,
+        151,
+        137,
+        139,
+        141,
+        133,
+        145,
+        132,
+        136,
+        133,
+        122,
+        119,
+        135,
+        115,
+        129,
+        147,
+        131,
+        126,
+        124,
+        133,
+        118,
+        139,
+        151,
+        127,
+        125,
+        129,
+        149,
+        131,
+        132,
+        123,
+        123,
+        133,
+        131,
+        143
+      ],
+      "decile_rel_dev": [
+        -0.035010111223458096,
+        -0.046006066734074716,
+        0.06471183013144603,
+        0.05788675429726991,
+        -0.008468149646107237,
+        -0.021739130434782497,
+        -0.041456016177957425,
+        0.027553083923154642,
+        0.025657229524772437,
+        -0.009605662285136388
+      ]
+    },
+    "KR_Halogen_645": {
+      "name": "KR_Halogen_645",
+      "T": 262,
+      "V": 45,
+      "k": 6,
+      "uniformity": {
+        "exact_finite_pool_chi2": 30.255,
+        "df": 44,
+        "pvalue": 0.943,
+        "entropy_bits": 5.479232,
+        "max_entropy_bits": 5.491853,
+        "entropy_deficit_bits": 0.012621,
+        "max_ball_relative_deviation_pct": 34.16,
+        "hottest_3_balls": [
+          {
+            "ball": 37,
+            "count": 45,
+            "z": 1.83
+          },
+          {
+            "ball": 40,
+            "count": 43,
+            "z": 1.47
+          },
+          {
+            "ball": 36,
+            "count": 41,
+            "z": 1.1
+          }
+        ],
+        "coldest_3_balls": [
+          {
+            "ball": 9,
+            "count": 23,
+            "z": -2.17
+          },
+          {
+            "ball": 22,
+            "count": 26,
+            "z": -1.62
+          },
+          {
+            "ball": 38,
+            "count": 26,
+            "z": -1.62
+          }
+        ]
+      },
+      "physical_ink_aerodynamics": {
+        "ink_mass_pearson_r": -0.1167,
+        "ink_mass_pvalue": 0.4453,
+        "ball_index_spearman_rho": 0.0249,
+        "ball_index_pvalue": 0.8712,
+        "one_vs_two_digit_z": 0.1072,
+        "one_vs_two_digit_pvalue": 0.9147,
+        "obs_1digit_share": 0.20102,
+        "exp_1digit_share": 0.2
+      },
+      "rmt_intra_draw_spacing": {
+        "empirical_gap_ratio": 0.43092,
+        "hypergeom_null_gap_ratio": 0.44101,
+        "z_vs_hypergeom": -1.1214,
+        "pvalue_vs_hypergeom": 0.2621,
+        "gue_reference": 0.5996,
+        "poisson_reference": 0.3863
+      },
+      "rmt_covariance_spectrum": {
+        "T": 262,
+        "V_eff": 44,
+        "mp_theoretical_upper": 1.9875,
+        "mp_theoretical_lower": 0.3483,
+        "empirical_lambda_max": 1.8269,
+        "empirical_lambda_min": 0.3892,
+        "mc_lambda_max_mean": 1.888,
+        "mc_lambda_max_95pct": 1.9888,
+        "lambda_max_pvalue": 0.8614,
+        "empirical_bulk_gap_ratio": 0.5503,
+        "mc_bulk_gap_ratio_mean": 0.5299,
+        "goe_reference": 0.5307,
+        "gue_riemann_reference": 0.5996,
+        "poisson_reference": 0.3863
+      },
+      "riemann_zeta_probe": {
+        "sup_zeta_amplitude": 1.5264,
+        "dominant_riemann_zero_gamma": 101.3179,
+        "mc_sup_95pct": 2.3784,
+        "sup_pvalue": 0.8274
+      },
+      "fourier_periodicity": {
+        "fisher_g": 0.04358,
+        "fisher_pvalue": 0.3543,
+        "dominant_period_draws": 6.55,
+        "normalized_power_at_operational_cycles": {
+          "period_4.0d": 1.22,
+          "period_13.0d": 0.852,
+          "period_26.0d": 5.287,
+          "period_52.18d": 1.496
+        }
+      },
+      "serial_memory": {
+        "overlap_mean": 0.8582,
+        "overlap_expected": 0.8,
+        "overlap_chi2": 4.6886,
+        "overlap_pvalue": 0.1961,
+        "sum_lag1_r": 0.1179,
+        "sum_lag1_pvalue": 0.0572,
+        "dfa_hurst_sum": 0.4677,
+        "dfa_hurst_ac": 0.5232
+      },
+      "sum_stats": {
+        "mean": 138.405,
+        "theoretical_mean": 138.0,
+        "sd": 32.91,
+        "theoretical_sd": 29.95
+      },
+      "counts": [
+        36,
+        40,
+        40,
+        41,
+        35,
+        34,
+        36,
+        31,
+        23,
+        32,
+        36,
+        30,
+        33,
+        37,
+        31,
+        32,
+        38,
+        38,
+        40,
+        36,
+        35,
+        26,
+        32,
+        34,
+        40,
+        37,
+        37,
+        29,
+        31,
+        34,
+        38,
+        29,
+        36,
+        37,
+        37,
+        41,
+        45,
+        26,
+        37,
+        43,
+        28,
+        38,
+        34,
+        35,
+        34
+      ],
+      "decile_rel_dev": [
+        0.12356870229007622,
+        -0.08969465648854957,
+        -0.038167938931297656,
+        -0.005248091603053543,
+        -0.019561068702290182,
+        0.030534351145038222,
+        -0.07824427480916026,
+        0.08062977099236629,
+        0.08062977099236629,
+        -0.032442748091603
+      ]
+    },
+    "KR_All_645": {
+      "name": "KR_All_645",
+      "T": 1251,
+      "V": 45,
+      "k": 6,
+      "uniformity": {
+        "exact_finite_pool_chi2": 33.448,
+        "df": 44,
+        "pvalue": 0.8764,
+        "entropy_bits": 5.488969,
+        "max_entropy_bits": 5.491853,
+        "entropy_deficit_bits": 0.002884,
+        "max_ball_relative_deviation_pct": 17.87,
+        "hottest_3_balls": [
+          {
+            "ball": 34,
+            "count": 188,
+            "z": 1.76
+          },
+          {
+            "ball": 13,
+            "count": 184,
+            "z": 1.43
+          },
+          {
+            "ball": 27,
+            "count": 184,
+            "z": 1.43
+          }
+        ],
+        "coldest_3_balls": [
+          {
+            "ball": 9,
+            "count": 137,
+            "z": -2.48
+          },
+          {
+            "ball": 32,
+            "count": 147,
+            "z": -1.65
+          },
+          {
+            "ball": 22,
+            "count": 148,
+            "z": -1.56
+          }
+        ]
+      },
+      "physical_ink_aerodynamics": {
+        "ink_mass_pearson_r": 0.0286,
+        "ink_mass_pvalue": 0.8521,
+        "ball_index_spearman_rho": 0.0561,
+        "ball_index_pvalue": 0.7145,
+        "one_vs_two_digit_z": -1.4467,
+        "one_vs_two_digit_pvalue": 0.148,
+        "obs_1digit_share": 0.19371,
+        "exp_1digit_share": 0.2
+      },
+      "rmt_intra_draw_spacing": {
+        "empirical_gap_ratio": 0.43954,
+        "hypergeom_null_gap_ratio": 0.44057,
+        "z_vs_hypergeom": -0.2499,
+        "pvalue_vs_hypergeom": 0.8027,
+        "gue_reference": 0.5996,
+        "poisson_reference": 0.3863
+      },
+      "rmt_covariance_spectrum": {
+        "T": 1251,
+        "V_eff": 44,
+        "mp_theoretical_upper": 1.4103,
+        "mp_theoretical_lower": 0.6601,
+        "empirical_lambda_max": 1.38,
+        "empirical_lambda_min": 0.6703,
+        "mc_lambda_max_mean": 1.3745,
+        "mc_lambda_max_95pct": 1.4137,
+        "lambda_max_pvalue": 0.3837,
+        "empirical_bulk_gap_ratio": 0.5218,
+        "mc_bulk_gap_ratio_mean": 0.5309,
+        "goe_reference": 0.5307,
+        "gue_riemann_reference": 0.5996,
+        "poisson_reference": 0.3863
+      },
+      "riemann_zeta_probe": {
+        "sup_zeta_amplitude": 1.687,
+        "dominant_riemann_zero_gamma": 48.0052,
+        "mc_sup_95pct": 2.3783,
+        "sup_pvalue": 0.6216
+      },
+      "fourier_periodicity": {
+        "fisher_g": 0.01029,
+        "fisher_pvalue": 0.6386,
+        "dominant_period_draws": 2.21,
+        "normalized_power_at_operational_cycles": {
+          "period_4.0d": 0.39,
+          "period_13.0d": 0.274,
+          "period_26.0d": 1.428,
+          "period_52.18d": 1.024
+        }
+      },
+      "serial_memory": {
+        "overlap_mean": 0.8264,
+        "overlap_expected": 0.8,
+        "overlap_chi2": 3.6602,
+        "overlap_pvalue": 0.3006,
+        "sum_lag1_r": 0.0082,
+        "sum_lag1_pvalue": 0.7731,
+        "dfa_hurst_sum": 0.49,
+        "dfa_hurst_ac": 0.5087
+      },
+      "sum_stats": {
+        "mean": 138.3,
+        "theoretical_mean": 138.0,
+        "sd": 30.643,
+        "theoretical_sd": 29.95
+      },
+      "counts": [
+        172,
+        158,
+        172,
+        164,
+        155,
+        166,
+        171,
+        159,
+        137,
+        163,
+        169,
+        180,
+        184,
+        174,
+        170,
+        173,
+        171,
+        183,
+        172,
+        172,
+        168,
+        148,
+        151,
+        169,
+        155,
+        166,
+        184,
+        160,
+        157,
+        158,
+        171,
+        147,
+        175,
+        188,
+        164,
+        166,
+        174,
+        175,
+        168,
+        175,
+        151,
+        161,
+        167,
+        166,
+        177
+      ],
+      "decile_rel_dev": [
+        -0.0017985611510792047,
+        -0.05515587529976019,
+        0.04316546762589928,
+        0.044664268585131825,
+        -0.010791366906474888,
+        -0.01079136690647482,
+        -0.049160671462829736,
+        0.038669064748201365,
+        0.03717026378896875,
+        -0.014388489208633094
+      ]
+    },
+    "EU_Eurojackpot_Venus_550": {
+      "name": "EU_Eurojackpot_Venus_550",
+      "T": 1011,
+      "V": 50,
+      "k": 5,
+      "uniformity": {
+        "exact_finite_pool_chi2": 37.896,
+        "df": 49,
+        "pvalue": 0.8751,
+        "entropy_bits": 5.638882,
+        "max_entropy_bits": 5.643856,
+        "entropy_deficit_bits": 0.004974,
+        "max_ball_relative_deviation_pct": 20.87,
+        "hottest_3_balls": [
+          {
+            "ball": 35,
+            "count": 119,
+            "z": 1.88
+          },
+          {
+            "ball": 20,
+            "count": 118,
+            "z": 1.77
+          },
+          {
+            "ball": 17,
+            "count": 116,
+            "z": 1.56
+          }
+        ],
+        "coldest_3_balls": [
+          {
+            "ball": 48,
+            "count": 80,
+            "z": -2.21
+          },
+          {
+            "ball": 36,
+            "count": 88,
+            "z": -1.37
+          },
+          {
+            "ball": 28,
+            "count": 89,
+            "z": -1.27
+          }
+        ]
+      },
+      "physical_ink_aerodynamics": {
+        "ink_mass_pearson_r": -0.1617,
+        "ink_mass_pvalue": 0.2619,
+        "ball_index_spearman_rho": -0.1485,
+        "ball_index_pvalue": 0.3032,
+        "one_vs_two_digit_z": -0.2636,
+        "one_vs_two_digit_pvalue": 0.7921,
+        "obs_1digit_share": 0.17864,
+        "exp_1digit_share": 0.18
+      },
+      "rmt_intra_draw_spacing": {
+        "empirical_gap_ratio": 0.42134,
+        "hypergeom_null_gap_ratio": 0.42607,
+        "z_vs_hypergeom": -0.8929,
+        "pvalue_vs_hypergeom": 0.3719,
+        "gue_reference": 0.5996,
+        "poisson_reference": 0.3863
+      },
+      "rmt_covariance_spectrum": {
+        "T": 1011,
+        "V_eff": 49,
+        "mp_theoretical_upper": 1.4888,
+        "mp_theoretical_lower": 0.6082,
+        "empirical_lambda_max": 1.4227,
+        "empirical_lambda_min": 0.6397,
+        "mc_lambda_max_mean": 1.451,
+        "mc_lambda_max_95pct": 1.4951,
+        "lambda_max_pvalue": 0.8628,
+        "empirical_bulk_gap_ratio": 0.502,
+        "mc_bulk_gap_ratio_mean": 0.5305,
+        "goe_reference": 0.5307,
+        "gue_riemann_reference": 0.5996,
+        "poisson_reference": 0.3863
+      },
+      "riemann_zeta_probe": {
+        "sup_zeta_amplitude": 1.4013,
+        "dominant_riemann_zero_gamma": 87.4253,
+        "mc_sup_95pct": 2.4065,
+        "sup_pvalue": 0.9307
+      },
+      "fourier_periodicity": {
+        "fisher_g": 0.01133,
+        "fisher_pvalue": 0.8205,
+        "dominant_period_draws": 2.19,
+        "normalized_power_at_operational_cycles": {
+          "period_4.0d": 1.004,
+          "period_13.0d": 0.925,
+          "period_26.0d": 0.352,
+          "period_52.18d": 0.558
+        }
+      },
+      "serial_memory": {
+        "overlap_mean": 0.503,
+        "overlap_expected": 0.5,
+        "overlap_chi2": 1.1879,
+        "overlap_pvalue": 0.7559,
+        "sum_lag1_r": 0.0085,
+        "sum_lag1_pvalue": 0.7871,
+        "dfa_hurst_sum": 0.4574,
+        "dfa_hurst_ac": 0.5364
+      },
+      "sum_stats": {
+        "mean": 126.531,
+        "theoretical_mean": 127.5,
+        "sd": 30.818,
+        "theoretical_sd": 30.923
+      },
+      "counts": [
+        106,
+        95,
+        94,
+        101,
+        94,
+        101,
+        107,
+        104,
+        101,
+        93,
+        112,
+        101,
+        103,
+        104,
+        104,
+        110,
+        116,
+        108,
+        101,
+        118,
+        114,
+        99,
+        109,
+        91,
+        90,
+        92,
+        90,
+        89,
+        100,
+        110,
+        94,
+        98,
+        96,
+        116,
+        119,
+        88,
+        103,
+        101,
+        105,
+        98,
+        107,
+        95,
+        101,
+        96,
+        103,
+        103,
+        98,
+        80,
+        108,
+        89
+      ],
+      "decile_rel_dev": [
+        -0.03066271018793274,
+        0.0009891196834817012,
+        0.036597428288822946,
+        0.09396636993076163,
+        -0.004945598417408506,
+        -0.04846686449060336,
+        0.03461918892185954,
+        -0.020771513353115726,
+        -0.006923837784371909,
+        -0.05440158259149357
+      ]
+    },
+    "EU_EuroMillions_Stresa_550": {
+      "name": "EU_EuroMillions_Stresa_550",
+      "T": 1995,
+      "V": 50,
+      "k": 5,
+      "uniformity": {
+        "exact_finite_pool_chi2": 58.852,
+        "df": 49,
+        "pvalue": 0.1582,
+        "entropy_bits": 5.639912,
+        "max_entropy_bits": 5.643856,
+        "entropy_deficit_bits": 0.003945,
+        "max_ball_relative_deviation_pct": 20.8,
+        "hottest_3_balls": [
+          {
+            "ball": 44,
+            "count": 229,
+            "z": 2.2
+          },
+          {
+            "ball": 42,
+            "count": 225,
+            "z": 1.9
+          },
+          {
+            "ball": 23,
+            "count": 225,
+            "z": 1.9
+          }
+        ],
+        "coldest_3_balls": [
+          {
+            "ball": 22,
+            "count": 158,
+            "z": -3.1
+          },
+          {
+            "ball": 33,
+            "count": 175,
+            "z": -1.83
+          },
+          {
+            "ball": 46,
+            "count": 177,
+            "z": -1.68
+          }
+        ]
+      },
+      "physical_ink_aerodynamics": {
+        "ink_mass_pearson_r": 0.0427,
+        "ink_mass_pvalue": 0.7685,
+        "ball_index_spearman_rho": -0.0008,
+        "ball_index_pvalue": 0.9958,
+        "one_vs_two_digit_z": -1.183,
+        "one_vs_two_digit_pvalue": 0.2368,
+        "obs_1digit_share": 0.17564,
+        "exp_1digit_share": 0.18
+      },
+      "rmt_intra_draw_spacing": {
+        "empirical_gap_ratio": 0.42195,
+        "hypergeom_null_gap_ratio": 0.4259,
+        "z_vs_hypergeom": -1.0459,
+        "pvalue_vs_hypergeom": 0.2956,
+        "gue_reference": 0.5996,
+        "poisson_reference": 0.3863
+      },
+      "rmt_covariance_spectrum": {
+        "T": 1995,
+        "V_eff": 49,
+        "mp_theoretical_upper": 1.338,
+        "mp_theoretical_lower": 0.7111,
+        "empirical_lambda_max": 1.3143,
+        "empirical_lambda_min": 0.7113,
+        "mc_lambda_max_mean": 1.3126,
+        "mc_lambda_max_95pct": 1.3432,
+        "lambda_max_pvalue": 0.431,
+        "empirical_bulk_gap_ratio": 0.4961,
+        "mc_bulk_gap_ratio_mean": 0.5289,
+        "goe_reference": 0.5307,
+        "gue_riemann_reference": 0.5996,
+        "poisson_reference": 0.3863
+      },
+      "riemann_zeta_probe": {
+        "sup_zeta_amplitude": 2.3813,
+        "dominant_riemann_zero_gamma": 101.3179,
+        "mc_sup_95pct": 2.392,
+        "sup_pvalue": 0.0573
+      },
+      "fourier_periodicity": {
+        "fisher_g": 0.00605,
+        "fisher_pvalue": 0.9166,
+        "dominant_period_draws": 4.23,
+        "normalized_power_at_operational_cycles": {
+          "period_4.0d": 0.364,
+          "period_13.0d": 0.186,
+          "period_26.0d": 0.289,
+          "period_52.18d": 0.636
+        }
+      },
+      "serial_memory": {
+        "overlap_mean": 0.4935,
+        "overlap_expected": 0.5,
+        "overlap_chi2": 1.4397,
+        "overlap_pvalue": 0.6962,
+        "sum_lag1_r": 0.013,
+        "sum_lag1_pvalue": 0.5619,
+        "dfa_hurst_sum": 0.4651,
+        "dfa_hurst_ac": 0.4957
+      },
+      "sum_stats": {
+        "mean": 127.566,
+        "theoretical_mean": 127.5,
+        "sd": 29.821,
+        "theoretical_sd": 30.923
+      },
+      "counts": [
+        187,
+        186,
+        195,
+        201,
+        204,
+        193,
+        206,
+        193,
+        187,
+        219,
+        194,
+        201,
+        205,
+        207,
+        204,
+        198,
+        219,
+        178,
+        220,
+        204,
+        215,
+        158,
+        225,
+        203,
+        209,
+        206,
+        206,
+        192,
+        219,
+        200,
+        189,
+        181,
+        175,
+        199,
+        211,
+        185,
+        214,
+        203,
+        199,
+        180,
+        182,
+        225,
+        181,
+        229,
+        210,
+        177,
+        189,
+        199,
+        200,
+        213
+      ],
+      "decile_rel_dev": [
+        -0.02456140350877193,
+        0.0005012531328320802,
+        0.013533834586466165,
+        0.02155388471177945,
+        0.012531328320802004,
+        0.02556390977443609,
+        -0.042606516290726815,
+        -0.016541353383458645,
+        0.02957393483709273,
+        -0.019548872180451128
+      ]
+    },
+    "AT_Control_645": {
+      "name": "AT_Control_645",
+      "T": 3707,
+      "V": 45,
+      "k": 6,
+      "uniformity": {
+        "exact_finite_pool_chi2": 64.9,
+        "df": 44,
+        "pvalue": 0.0218,
+        "entropy_bits": 5.490002,
+        "max_entropy_bits": 5.491853,
+        "entropy_deficit_bits": 0.001851,
+        "max_ball_relative_deviation_pct": 12.69,
+        "hottest_3_balls": [
+          {
+            "ball": 3,
+            "count": 557,
+            "z": 3.03
+          },
+          {
+            "ball": 43,
+            "count": 546,
+            "z": 2.5
+          },
+          {
+            "ball": 27,
+            "count": 539,
+            "z": 2.16
+          }
+        ],
+        "coldest_3_balls": [
+          {
+            "ball": 33,
+            "count": 453,
+            "z": -1.99
+          },
+          {
+            "ball": 21,
+            "count": 454,
+            "z": -1.95
+          },
+          {
+            "ball": 15,
+            "count": 456,
+            "z": -1.85
+          }
+        ]
+      },
+      "physical_ink_aerodynamics": {
+        "ink_mass_pearson_r": -0.022,
+        "ink_mass_pvalue": 0.886,
+        "ball_index_spearman_rho": 0.179,
+        "ball_index_pvalue": 0.2395,
+        "one_vs_two_digit_z": 0.7585,
+        "one_vs_two_digit_pvalue": 0.4482,
+        "obs_1digit_share": 0.20192,
+        "exp_1digit_share": 0.2
+      },
+      "rmt_intra_draw_spacing": {
+        "empirical_gap_ratio": 0.4374,
+        "hypergeom_null_gap_ratio": 0.44091,
+        "z_vs_hypergeom": -1.4623,
+        "pvalue_vs_hypergeom": 0.1437,
+        "gue_reference": 0.5996,
+        "poisson_reference": 0.3863
+      },
+      "rmt_covariance_spectrum": {
+        "T": 3707,
+        "V_eff": 44,
+        "mp_theoretical_upper": 1.2298,
+        "mp_theoretical_lower": 0.794,
+        "empirical_lambda_max": 1.2151,
+        "empirical_lambda_min": 0.8034,
+        "mc_lambda_max_mean": 1.2107,
+        "mc_lambda_max_95pct": 1.2324,
+        "lambda_max_pvalue": 0.3351,
+        "empirical_bulk_gap_ratio": 0.5347,
+        "mc_bulk_gap_ratio_mean": 0.5296,
+        "goe_reference": 0.5307,
+        "gue_riemann_reference": 0.5996,
+        "poisson_reference": 0.3863
+      },
+      "riemann_zeta_probe": {
+        "sup_zeta_amplitude": 2.7874,
+        "dominant_riemann_zero_gamma": 14.1347,
+        "mc_sup_95pct": 2.3541,
+        "sup_pvalue": 0.006
+      },
+      "fourier_periodicity": {
+        "fisher_g": 0.00514,
+        "fisher_pvalue": 0.1253,
+        "dominant_period_draws": 4.03,
+        "normalized_power_at_operational_cycles": {
+          "period_4.0d": 0.141,
+          "period_13.0d": 0.579,
+          "period_26.0d": 2.834,
+          "period_52.18d": 0.286
+        }
+      },
+      "serial_memory": {
+        "overlap_mean": 0.793,
+        "overlap_expected": 0.8,
+        "overlap_chi2": 1.6836,
+        "overlap_pvalue": 0.6406,
+        "sum_lag1_r": 0.0055,
+        "sum_lag1_pvalue": 0.7396,
+        "dfa_hurst_sum": 0.4773,
+        "dfa_hurst_ac": 0.4834
+      },
+      "sum_stats": {
+        "mean": 138.404,
+        "theoretical_mean": 138.0,
+        "sd": 30.03,
+        "theoretical_sd": 29.95
+      },
+      "counts": [
+        470,
+        461,
+        557,
+        515,
+        531,
+        481,
+        521,
+        479,
+        476,
+        507,
+        479,
+        484,
+        468,
+        476,
+        456,
+        516,
+        526,
+        503,
+        459,
+        484,
+        454,
+        476,
+        489,
+        501,
+        489,
+        529,
+        539,
+        483,
+        489,
+        482,
+        479,
+        516,
+        453,
+        487,
+        487,
+        483,
+        491,
+        487,
+        529,
+        503,
+        474,
+        524,
+        546,
+        506,
+        497
+      ],
+      "decile_rel_dev": [
+        0.013117075802535658,
+        0.006743997841920814,
+        -0.023199352576207057,
+        0.012105476126247555,
+        -0.05263690315619107,
+        0.030617750202320063,
+        -0.009036957108173604,
+        -0.033922309144861156,
+        0.01665767466954402,
+        0.030617750202320063
+      ]
+    }
+  },
+  "cross_comparisons": {
+    "kr_halogen_vs_venus_regime": {
+      "sum_welch_t": 0.059,
+      "sum_welch_p": 0.953,
+      "sum_ks_stat": 0.0398,
+      "sum_ks_p": 0.8816,
+      "sum_levene_p": 0.077,
+      "ball_45_homogeneity_chi2": 27.418,
+      "ball_45_homogeneity_p": 0.9763
+    },
+    "cross_machine_decile_correlations": {
+      "KR_Venus_vs_EU_Eurojackpot_Venus": {
+        "r": 0.5077,
+        "p": 0.1341
+      },
+      "KR_Venus_vs_EU_EuroMillions_Stresa": {
+        "r": 0.5121,
+        "p": 0.1302
+      },
+      "EU_Venus_vs_EU_Stresa_50ball_exact": {
+        "r": 0.0887,
+        "p": 0.5401
+      },
+      "KR_Venus_vs_AT_Control_45ball_exact": {
+        "r": -0.0307,
+        "p": 0.8414
+      },
+      "KR_Venus_vs_KR_Halogen_45ball_exact": {
+        "r": 0.007,
+        "p": 0.9634
+      }
+    }
+  }
+}

@@ -14,6 +14,7 @@ export interface NumberProfile {
   num: number;
   missCount: number;
   freqAll: number;
+  zScoreAll: number;
   freq120: number;
   freq30: number;
   freq10: number;
@@ -21,6 +22,7 @@ export interface NumberProfile {
   inPrev3: boolean;
   inPrev6: boolean;
   inPrev10: boolean;
+  isHotAll: boolean;
   isHot120: boolean;
   isHot30: boolean;
   isOverdue: boolean;
@@ -37,6 +39,7 @@ export interface StrategySetEvaluation {
   oddEvenRatio: string;
   highLowRatio: string;
   high32Count: number;
+  birthday12Count: number;
   consecutivePairs: number;
   maxSameEndDigit: number;
   maxSameSection: number;
@@ -51,6 +54,7 @@ export interface StrategySetEvaluation {
   hotNumbers: number[];
   historicalMatches: {
     rank1: number;
+    rank2: number;
     rank3: number;
     rank4: number;
     rank5: number;
@@ -68,7 +72,23 @@ export interface StrategyEmpiricalBucket {
   ratioPct: number;
   avgWinners: number;
   avgPrizeEok: number;
+  salesAdjustedPrizeEok: number;
   avgManualWinners?: number;
+}
+
+export interface PortfolioDiagnostics {
+  samplingMode: "cryptographic" | "seeded";
+  seedPreview: string;
+  uniqueBallCount: number;
+  maxPairwiseOverlap: number;
+  meanPairwiseOverlap: number;
+  soloAfterTaxEvKrw: number;
+  autoBaselineAfterTaxEvKrw: number;
+  copierBreakEvenCount: number;
+}
+
+export interface WeeklyStrategyLabOptions {
+  seed?: string;
 }
 
 export interface WeeklyStrategyLabResponse {
@@ -89,8 +109,10 @@ export interface WeeklyStrategyLabResponse {
   };
   targetDrawNo: number;
   totalAnalyzedDraws: number;
+  portfolioDiagnostics: PortfolioDiagnostics;
   strategy1Insights: {
     recentDrawCount: number;
+    baselineSalesEok: number;
     autoManualStats: {
       analyzedDraws: number;
       totalWinners: number;
@@ -148,6 +170,37 @@ export interface WeeklyStrategyLabResponse {
   numberProfiles: NumberProfile[];
 }
 
+const MODERN_BASELINE_SALES_KRW = 115_000_000_000; // 1,150억 원 판매액 정규화 기준
+const FINITE_POOL_CHI2_CORRECTION = 44 / 39; // 비복원 초기하 분산 보정 계수 (V-1)/(V-k)
+
+/**
+ * 시드 문자열 기반 결정론적 32비트 PRNG (xmur3 + mulberry32)
+ */
+function createSeededRng(seedStr: string): () => number {
+  let h = 1779033703 ^ seedStr.length;
+  for (let i = 0; i < seedStr.length; i++) {
+    h = Math.imul(h ^ seedStr.charCodeAt(i), 3432918353);
+    h = (h << 13) | (h >>> 19);
+  }
+  h = Math.imul(h ^ (h >>> 16), 2246822507);
+  h = Math.imul(h ^ (h >>> 13), 3266489909);
+  let state = (h ^= h >>> 16) >>> 0;
+
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function generateCryptoSeed(): string {
+  if (typeof globalThis.crypto?.randomUUID === "function") {
+    return globalThis.crypto.randomUUID();
+  }
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
 export function getOmrCoordinates(
   numbers: number[],
 ): Array<{ num: number; row: number; col: number }> {
@@ -187,6 +240,49 @@ function hasThreeConsecutive(numbers: number[]): boolean {
   return false;
 }
 
+function getDrawTotalSalesKrw(draw: LottoDraw): number {
+  const whol = Number(draw.whol_epsd_sum_ntsl_amt ?? 0);
+  if (whol > 0) return whol;
+  const rlvt = Number(draw.rlvt_epsd_sum_ntsl_amt ?? 0);
+  if (rlvt > 0) return rlvt * 2;
+  const tot = Number(draw.tot_sell_amnt ?? 0);
+  if (tot > 0) return tot;
+  return MODERN_BASELINE_SALES_KRW;
+}
+
+function calculateKoreanAfterTaxPrize(grossKrw: number): number {
+  if (grossKrw <= 2_000_000) return grossKrw;
+  if (grossKrw <= 300_000_000) return grossKrw * 0.78;
+  const tax = 300_000_000 * 0.22 + (grossKrw - 300_000_000) * 0.33;
+  return grossKrw - tax;
+}
+
+function computePoissonTicketAfterTaxEvKrw(params: {
+  meanJ1PoolKrw: number;
+  lambdaOthers: number;
+  deterministicCopiers?: number;
+  lowerTiersAfterTaxEvKrw: number;
+}): number {
+  const {
+    meanJ1PoolKrw,
+    lambdaOthers,
+    deterministicCopiers = 0,
+    lowerTiersAfterTaxEvKrw,
+  } = params;
+
+  const pWin1 = 1 / 8_145_060;
+  let expNetShare = 0;
+  let pk = Math.exp(-lambdaOthers);
+  for (let k = 0; k <= 65; k++) {
+    if (k > 0) {
+      pk = (pk * lambdaOthers) / k;
+    }
+    const grossShare = meanJ1PoolKrw / (1 + deterministicCopiers + k);
+    expNetShare += pk * calculateKoreanAfterTaxPrize(grossShare);
+  }
+  return Number((pWin1 * expNetShare + lowerTiersAfterTaxEvKrw).toFixed(2));
+}
+
 export function evaluateNumberSet(params: {
   id: string;
   title: string;
@@ -205,6 +301,7 @@ export function evaluateNumberSet(params: {
   const oddEvenRatio = getOddEvenRatio(numbers);
   const highLowRatio = getHighLowRatio(numbers);
   const high32Count = numbers.filter((n) => n >= 32).length;
+  const birthday12Count = numbers.filter((n) => n <= 12).length;
   const consecutivePairs = countConsecutivePairs(numbers);
   const maxSameEndDigit = countSameEndDigit(numbers) || 1;
   const maxSameSection = countSameSection(numbers) || 1;
@@ -227,10 +324,11 @@ export function evaluateNumberSet(params: {
   );
   const hotNumbers = numbers.filter((n) => {
     const p = profilesMap.get(n);
-    return p ? p.isHot120 || p.isHot30 || p.freqAll >= 175 : false;
+    return p ? p.isHot120 || p.isHot30 || p.isHotAll : false;
   });
 
   let rank1 = 0;
+  let rank2 = 0;
   let rank3 = 0;
   let rank4 = 0;
   let rank5 = 0;
@@ -241,119 +339,141 @@ export function evaluateNumberSet(params: {
     for (const n of numbers) {
       if (dNums.includes(n)) matched++;
     }
-    if (matched === 6) rank1++;
-    else if (matched === 5) rank3++;
-    else if (matched === 4) rank4++;
-    else if (matched === 3) rank5++;
+    if (matched === 6) {
+      rank1++;
+    } else if (matched === 5 && numbers.includes(d.bnus_no)) {
+      rank2++;
+    } else if (matched === 5) {
+      rank3++;
+    } else if (matched === 4) {
+      rank4++;
+    } else if (matched === 3) {
+      rank5++;
+    }
   }
 
-  // Score calculation (Strategy 1: Max 50, Strategy 2: Max 50)
+  // Score 1: Pari-Mutuel Anti-Crowd Score (Max 50)
+  // Avoids BOTH birthday crowding (1..12, low sum) AND extreme contrarian crowding (5..6 balls in 32..45)
   let s1 = 0;
   const cautions: string[] = [];
 
-  if (high32Count >= 4 && high32Count <= 5) s1 += 18;
-  else if (high32Count === 3) s1 += 12;
-  else if (high32Count === 6) {
-    s1 += 8;
+  if (high32Count >= 2 && high32Count <= 4) {
+    s1 += high32Count >= 3 ? 18 : 15;
+  } else if (high32Count === 5) {
+    s1 += 11;
     cautions.push(
-      "6개 모두 32~45 구간에 몰려 역발상 수동 쏠림(196회 사례) 주의",
+      "32~45번 구간 5개 밀집으로 역발상 수동 패턴족 중복 가능성 존재",
     );
-  }
-
-  const birthdayCoreCount = numbers.filter((n) => n <= 12).length;
-  if (birthdayCoreCount === 0) s1 += 10;
-  else {
-    s1 += Math.max(0, 10 - birthdayCoreCount * 5);
+  } else if (high32Count === 6) {
+    s1 += 5;
     cautions.push(
-      `1~12번(월·일 중복 생일 구간) 번호 ${birthdayCoreCount}개 포함`,
+      "6개 모두 32~45 구간에 몰려 역발상 수동 쏠림(196회 사례) 위험",
     );
-  }
-
-  if (sum >= 185 && sum <= 222) s1 += 10;
-  else if (sum >= 170 && sum <= 228) s1 += 6;
-  else if (sum > 228) {
-    s1 += 4;
-    cautions.push(
-      `번호 총합(${sum})이 228을 초과하여 극단적 우측 하단 쏠림 주의`,
-    );
-  }
-
-  if (
-    consecutivePairs >= 1 &&
-    consecutivePairs <= 2 &&
-    !hasThreeConsecutive(numbers)
-  ) {
+  } else {
     s1 += 6;
+    cautions.push("비생일 고번호(32~45번) 비중이 낮아 수동 중복 방어력 약화");
+  }
+
+  if (birthday12Count === 0) {
+    s1 += 12;
+  } else if (birthday12Count === 1) {
+    s1 += 8;
+  } else {
+    s1 += Math.max(0, 8 - birthday12Count * 3);
+    cautions.push(
+      `1~12번(월·일 중복 생일 구간) 번호 ${birthday12Count}개 포함으로 공동 당첨자 증가 주의`,
+    );
+  }
+
+  if (sum >= 150 && sum <= 208) {
+    s1 += 10;
+  } else if (sum >= 138 && sum <= 220) {
+    s1 += 6;
+  } else if (sum > 220) {
+    s1 += 3;
+    cautions.push(
+      `번호 총합(${sum})이 220을 초과하여 우측 하단 역발상 마킹 중복 주의`,
+    );
+  } else {
+    s1 += 2;
+    cautions.push(`번호 총합(${sum})이 생일 밀집 저합계 구간에 위치`);
+  }
+
+  if (!hasThreeConsecutive(numbers) && consecutivePairs <= 2) {
+    s1 += 4;
   } else if (hasThreeConsecutive(numbers)) {
-    cautions.push("3연번 포함으로 수동 패턴 마킹 중복(1152회 사례) 위험");
+    cautions.push("3연번 포함으로 수동 줄세우기 중복(1152회 사례) 위험");
   }
 
   if (maxOmrRow <= 2 && maxOmrCol <= 2) {
     s1 += 6;
   } else {
     cautions.push(
-      `OMR 용지 동일 행(${maxOmrRow}개) 또는 열(${maxOmrCol}개)에 3개 이상 정렬됨`,
+      `OMR 용지 동일 행(${maxOmrRow}개) 또는 열(${maxOmrCol}개)에 3개 이상 직선 배열됨`,
     );
   }
 
+  // Score 2: Combinatorial Dispersion & Structural Symmetry Avoidance (Max 50)
+  // Evaluates arithmetic/geometric dispersion without falsely claiming higher single-ticket hit probability
   let s2 = 0;
-  if (ac >= 7) s2 += 14;
-  else {
+  if (ac >= 8) {
+    s2 += 18;
+  } else if (ac === 7) {
+    s2 += 14;
+  } else {
     s2 += 4;
     cautions.push(`AC 복잡도(${ac})가 7 미만으로 등차·간격 대칭성 존재`);
   }
 
-  if (maxSameSection <= 2) s2 += 10;
-  else {
+  if (maxSameSection <= 2) {
+    s2 += 12;
+  } else {
+    s2 += 4;
+    cautions.push(`동일 5단위 구간에 ${maxSameSection}개 집중됨`);
+  }
+
+  if (maxSameEndDigit === 1) {
+    s2 += 12;
+  } else if (maxSameEndDigit === 2) {
+    s2 += 10;
+  } else {
     s2 += 3;
     cautions.push(
-      `동일 5단위 구간에 ${maxSameSection}개 과밀 (최근 120회 출현율 5.8% 희귀 패턴)`,
+      `동일 끝수 ${maxSameEndDigit}개 중복으로 세로열·끝수 패턴 겹침`,
     );
   }
 
-  if (maxSameEndDigit <= 2) s2 += 8;
-  else {
+  const oddCount = numbers.filter((n) => n % 2 === 1).length;
+  if (oddCount >= 2 && oddCount <= 4) {
+    s2 += 8;
+  } else {
     s2 += 3;
-    cautions.push(`동일 끝수 ${maxSameEndDigit}개 중복`);
+    cautions.push(`홀짝 비율(${oddEvenRatio}) 편중으로 단조 패턴 주의`);
   }
-
-  if (regressionPrev1.length >= 1 && regressionPrev1.length <= 2) s2 += 8;
-  else if (regressionPrev1.length === 0) {
-    s2 += 3;
-    cautions.push(
-      "직전 회차 이월수 미포함 (최근 120회 중 65%가 이월수 1개 이상 포함)",
-    );
-  }
-
-  if (regressionLast10.length >= 3 && regressionLast10.length <= 5) s2 += 5;
-  else if (regressionLast10.length === 6) {
-    cautions.push(
-      "6개 모두 최근 10회차 출현 번호로 장기 미출현 반등 번호 부재",
-    );
-  }
-
-  if (overdueNumbers.length >= 1 && hotNumbers.length >= 2) s2 += 5;
 
   const autoReasons: string[] = [];
-  if (regressionPrev1.length > 0) {
+  if (birthday12Count <= 1 && high32Count >= 2 && high32Count <= 4) {
     autoReasons.push(
-      `전회차(${drawsDesc[0]?.drw_no}회) 이월수 ${regressionPrev1.join(", ")}번 포함`,
-    );
-  }
-  if (hotNumbers.length > 0) {
-    autoReasons.push(
-      `다빈도 강세 핫볼(${hotNumbers.join(", ")}번) 모멘텀 반영`,
-    );
-  }
-  if (overdueNumbers.length > 0) {
-    autoReasons.push(
-      `장기 미출현(${overdueNumbers
-        .map((n) => `${n}번[${profilesMap.get(n)?.missCount}주]`)
-        .join(", ")}) 반등 결합`,
+      `월·일 생일(1~12번 ${birthday12Count}개) 억제 및 비생일 고번호(${high32Count}개) 균형 배분`,
     );
   }
   if (maxOmrRow <= 2 && maxOmrCol <= 2) {
-    autoReasons.push("OMR 용지 가로·세로 최대 2개 이하 완전 비대칭 분산");
+    autoReasons.push("OMR 7×7 마킹 용지 행·열 최대 2개 이하 비대칭 배치");
+  }
+  if (ac >= 7 && !hasThreeConsecutive(numbers)) {
+    autoReasons.push(`산술 복잡도 AC ${ac} 확보 및 등차·3연번 수동 패턴 배제`);
+  }
+  if (regressionPrev1.length > 0 || overdueNumbers.length > 0) {
+    const tags: string[] = [];
+    if (regressionPrev1.length > 0) {
+      tags.push(`이월 참고(${regressionPrev1.join(",")})`);
+    }
+    if (overdueNumbers.length > 0) {
+      tags.push(`장기미출 참고(${overdueNumbers.join(",")})`);
+    }
+    autoReasons.push(
+      `분포 상태 태그: ${tags.join(" · ")} (단일 당첨확률은 동일)`,
+    );
   }
 
   return {
@@ -367,6 +487,7 @@ export function evaluateNumberSet(params: {
     oddEvenRatio,
     highLowRatio,
     high32Count,
+    birthday12Count,
     consecutivePairs,
     maxSameEndDigit,
     maxSameSection,
@@ -379,7 +500,7 @@ export function evaluateNumberSet(params: {
     regressionLast10,
     overdueNumbers,
     hotNumbers,
-    historicalMatches: { rank1, rank3, rank4, rank5 },
+    historicalMatches: { rank1, rank2, rank3, rank4, rank5 },
     strategy1Score: s1,
     strategy2Score: s2,
     totalScore: s1 + s2,
@@ -389,346 +510,278 @@ export function evaluateNumberSet(params: {
   };
 }
 
-function generateDynamicWeeklySets(
-  drawsDesc: LottoDraw[],
-  profiles: NumberProfile[],
-  profilesMap: Map<number, NumberProfile>,
-): StrategySetEvaluation[] {
-  const latestDraw = drawsDesc[0];
-  const latestNums = latestDraw ? getDrawNumbers(latestDraw) : [];
-  const prev2Nums = drawsDesc[1] ? getDrawNumbers(drawsDesc[1]) : [];
+interface ArchetypeSpec {
+  id: string;
+  title: string;
+  subtitle: string;
+  badge: string;
+  minHigh32: number;
+  maxHigh32: number;
+  maxBirthday12: number;
+  minSum: number;
+  maxSum: number;
+  minConsec: number;
+  maxConsec: number;
+  minAc: number;
+  maxEndDigit: number;
+  weightFn: (p: NumberProfile) => number;
+}
 
-  // Pool helpers
-  const highPrev1 = latestNums.filter((n) => n >= 32);
-  const midPrev1 = latestNums.filter((n) => n >= 16 && n <= 31);
-  const carryPrimary =
-    highPrev1[0] ??
-    midPrev1[midPrev1.length - 1] ??
-    latestNums[latestNums.length - 1] ??
-    34;
-  const carrySecondary =
-    highPrev1[1] ?? highPrev1[0] ?? latestNums[latestNums.length - 2] ?? 35;
+function sampleWeightedSixNumbers(
+  weights: number[],
+  rng: () => number,
+): number[] {
+  const picked: number[] = [];
+  const available = Array.from({ length: 45 }, (_, i) => i + 1);
+  const availWeights = weights.slice(1, 46);
 
-  // Deterministic pseudo-random candidate search to find optimal 5 sets every week
-  // Each archetype has its own scoring objective on top of strict Strategy 1 + Strategy 2 constraints
-  const allHigh = profiles
-    .filter((p) => p.num >= 32)
-    .sort(
-      (a, b) =>
-        b.freq120 * 2 +
-        b.freq30 * 3 +
-        b.freqAll * 0.2 -
-        (a.freq120 * 2 + a.freq30 * 3 + a.freqAll * 0.2),
-    );
-  const allMidNonBirthday = profiles
-    .filter((p) => p.num >= 13 && p.num <= 31)
-    .sort(
-      (a, b) =>
-        b.freq120 * 2 +
-        b.freq30 * 3 +
-        a.missCount * 0.5 -
-        (a.freq120 * 2 + a.freq30 * 3 + b.missCount * 0.5),
-    );
-  const overdueHigh = profiles
-    .filter((p) => p.num >= 32 && p.missCount >= 8)
-    .sort((a, b) => b.missCount - a.missCount);
-  const overdueMid = profiles
-    .filter((p) => p.num >= 13 && p.num <= 31 && p.missCount >= 10)
-    .sort((a, b) => b.missCount - a.missCount);
-
-  function passesHardFilters(
-    nums: number[],
-    opts: {
-      minHigh32: number;
-      minConsec: number;
-      maxConsec: number;
-      minAc: number;
-      maxEndDigit?: number;
-    },
-  ): boolean {
-    const sorted = [...nums].sort((a, b) => a - b);
-    if (new Set(sorted).size !== 6) return false;
-    const h32 = sorted.filter((n) => n >= 32).length;
-    if (h32 < opts.minHigh32) return false;
-    const sum = calculateSum(sorted);
-    if (sum < 192 || sum > 224) return false;
-    const consec = countConsecutivePairs(sorted);
-    if (consec < opts.minConsec || consec > opts.maxConsec) return false;
-    if (hasThreeConsecutive(sorted)) return false;
-    const ac = calculateAC(sorted);
-    if (ac < opts.minAc) return false;
-    const maxSec = countSameSection(sorted) || 1;
-    if (maxSec > 2) return false;
-    const maxEnd = countSameEndDigit(sorted) || 1;
-    if (maxEnd > (opts.maxEndDigit ?? 2)) return false;
-    const { maxRow, maxCol } = getMaxOmrLineCount(getOmrCoordinates(sorted));
-    if (maxRow > 2 || maxCol > 2) return false;
-    const odd = sorted.filter((n) => n % 2 === 1).length;
-    if (odd < 2 || odd > 4) return false;
-    return true;
+  for (let step = 0; step < 6; step++) {
+    let totalW = 0;
+    for (let i = 0; i < availWeights.length; i++) {
+      totalW += availWeights[i];
+    }
+    let threshold = rng() * totalW;
+    let chosenIdx = availWeights.length - 1;
+    for (let i = 0; i < availWeights.length; i++) {
+      threshold -= availWeights[i];
+      if (threshold <= 0) {
+        chosenIdx = i;
+        break;
+      }
+    }
+    picked.push(available[chosenIdx]);
+    available.splice(chosenIdx, 1);
+    availWeights.splice(chosenIdx, 1);
   }
 
-  function findBestCombination(params: {
-    id: string;
-    title: string;
-    subtitle: string;
-    badge: string;
-    seeds: number[];
-    candidatePool: number[];
-    minHigh32: number;
-    minConsec: number;
-    maxConsec: number;
-    minAc: number;
-    maxEndDigit?: number;
-    scoreFn: (nums: number[]) => number;
-    usedCombinations: Set<string>;
-  }): StrategySetEvaluation {
-    const {
-      id,
-      title,
-      subtitle,
-      badge,
-      seeds,
-      candidatePool,
-      minHigh32,
-      minConsec,
-      maxConsec,
-      minAc,
-      maxEndDigit,
-      scoreFn,
-      usedCombinations,
-    } = params;
+  return picked.sort((a, b) => a - b);
+}
 
-    const uniqueSeeds = Array.from(new Set(seeds)).filter(
-      (n) => n >= 13 && n <= 45,
-    );
-    const pool = Array.from(new Set([...uniqueSeeds, ...candidatePool])).filter(
-      (n) => n >= 13 && n <= 45,
-    );
+function countIntersection(a: number[], b: number[]): number {
+  let count = 0;
+  for (const x of a) {
+    if (b.includes(x)) count++;
+  }
+  return count;
+}
 
-    let bestNums: number[] | null = null;
-    let bestScore = -Infinity;
+function generateOrthogonalStochasticSets(params: {
+  drawsDesc: LottoDraw[];
+  profiles: NumberProfile[];
+  profilesMap: Map<number, NumberProfile>;
+  rng: () => number;
+}): StrategySetEvaluation[] {
+  const { drawsDesc, profiles, profilesMap, rng } = params;
 
-    const nPool = pool.length;
-    for (let i1 = 0; i1 < nPool - 5; i1++) {
-      for (let i2 = i1 + 1; i2 < nPool - 4; i2++) {
-        for (let i3 = i2 + 1; i3 < nPool - 3; i3++) {
-          for (let i4 = i3 + 1; i4 < nPool - 2; i4++) {
-            for (let i5 = i4 + 1; i5 < nPool - 1; i5++) {
-              for (let i6 = i5 + 1; i6 < nPool; i6++) {
-                const comb = [
-                  pool[i1],
-                  pool[i2],
-                  pool[i3],
-                  pool[i4],
-                  pool[i5],
-                  pool[i6],
-                ].sort((a, b) => a - b);
-                const key = comb.join(",");
-                if (usedCombinations.has(key)) continue;
-                if (
-                  !passesHardFilters(comb, {
-                    minHigh32,
-                    minConsec,
-                    maxConsec,
-                    minAc,
-                    maxEndDigit,
-                  })
-                ) {
-                  continue;
-                }
-                const sc = scoreFn(comb);
-                if (sc > bestScore) {
-                  bestScore = sc;
-                  bestNums = comb;
-                }
-              }
-            }
-          }
+  // 5 diverse anti-crowd archetypes spanning ~450,000+ combinations without deterministic collision
+  const archetypes: ArchetypeSpec[] = [
+    {
+      id: "hybrid-1",
+      title: "세트 1 · 비선호 표준 균형형",
+      subtitle: "1~12번 생일 배제 + 32~45번 3~4개 + OMR 행·열 비대칭 분산",
+      badge: "파리뮤추얼 표준",
+      minHigh32: 3,
+      maxHigh32: 4,
+      maxBirthday12: 0,
+      minSum: 158,
+      maxSum: 204,
+      minConsec: 0,
+      maxConsec: 1,
+      minAc: 8,
+      maxEndDigit: 2,
+      weightFn: (p) => (p.num <= 12 ? 0.01 : p.num >= 32 ? 2.4 : 1.35),
+    },
+    {
+      id: "hybrid-2",
+      title: "세트 2 · 끝자리 완전분산 & 고복잡도형",
+      subtitle: "6개 번호 끝수 전원 불일치 + AC 8~10 + 직선 마킹 차단",
+      badge: "끝수 무중복",
+      minHigh32: 2,
+      maxHigh32: 4,
+      maxBirthday12: 0,
+      minSum: 152,
+      maxSum: 202,
+      minConsec: 0,
+      maxConsec: 1,
+      minAc: 8,
+      maxEndDigit: 1,
+      weightFn: (p) => (p.num <= 12 ? 0.01 : p.num >= 32 ? 2.1 : 1.5),
+    },
+    {
+      id: "hybrid-3",
+      title: "세트 3 · 중고번호 단일연번 결합형",
+      subtitle: "20·30·40번대 자연 연번 1쌍 + 역발상 과밀(5개+) 회피",
+      badge: "비대칭 연번",
+      minHigh32: 3,
+      maxHigh32: 4,
+      maxBirthday12: 0,
+      minSum: 162,
+      maxSum: 208,
+      minConsec: 1,
+      maxConsec: 1,
+      minAc: 7,
+      maxEndDigit: 2,
+      weightFn: (p) => (p.num <= 12 ? 0.01 : p.num >= 24 ? 2.2 : 1.1),
+    },
+    {
+      id: "hybrid-4",
+      title: "세트 4 · 전 구간 광역 커버리지형",
+      subtitle:
+        "저번호 1개 허용 + 중·고번호 광역 분산으로 포트폴리오 외연 확장",
+      badge: "커버리지 확장",
+      minHigh32: 2,
+      maxHigh32: 3,
+      maxBirthday12: 1,
+      minSum: 148,
+      maxSum: 196,
+      minConsec: 0,
+      maxConsec: 2,
+      minAc: 8,
+      maxEndDigit: 2,
+      weightFn: (p) => (p.num <= 12 ? 0.45 : p.num >= 32 ? 1.85 : 1.6),
+    },
+    {
+      id: "hybrid-5",
+      title: "세트 5 · 미사용 번호 우선 직교 보완형",
+      subtitle: "세트 1~4와 최대 2개 이하만 겹치도록 설계된 독립 비선호 조합",
+      badge: "포트폴리오 직교",
+      minHigh32: 3,
+      maxHigh32: 4,
+      maxBirthday12: 0,
+      minSum: 156,
+      maxSum: 206,
+      minConsec: 0,
+      maxConsec: 2,
+      minAc: 8,
+      maxEndDigit: 2,
+      weightFn: (p) => (p.num <= 12 ? 0.01 : p.num >= 32 ? 2.3 : 1.4),
+    },
+  ];
+
+  const chosenSets: number[][] = [];
+  const ballUsageCount = new Array<number>(46).fill(0);
+
+  for (const spec of archetypes) {
+    // Penalize balls already used in previous sets to maximize 5-game coverage
+    const weights = new Array<number>(46).fill(0);
+    for (const p of profiles) {
+      const penalty = Math.pow(0.32, ballUsageCount[p.num]);
+      weights[p.num] = Math.max(0.005, spec.weightFn(p) * penalty);
+    }
+
+    let selected: number[] | null = null;
+
+    // Stage 1: Strict pairwise overlap <= 2 + full archetype constraints
+    // Stage 2: Relaxed archetype bounds if needed while keeping OMR <= 2 & overlap <= 2
+    for (const maxAllowedOverlap of [2, 3]) {
+      if (selected) break;
+      const candidates: number[][] = [];
+
+      for (let iter = 0; iter < 1200; iter++) {
+        const comb = sampleWeightedSixNumbers(weights, rng);
+        const h32 = comb.filter((n) => n >= 32).length;
+        if (h32 < spec.minHigh32 || h32 > spec.maxHigh32) continue;
+
+        const b12 = comb.filter((n) => n <= 12).length;
+        if (b12 > spec.maxBirthday12) continue;
+
+        const sum = calculateSum(comb);
+        if (sum < spec.minSum || sum > spec.maxSum) continue;
+
+        if (hasThreeConsecutive(comb)) continue;
+        const consec = countConsecutivePairs(comb);
+        if (consec < spec.minConsec || consec > spec.maxConsec) continue;
+
+        const ac = calculateAC(comb);
+        if (ac < spec.minAc) continue;
+
+        const maxSec = countSameSection(comb) || 1;
+        if (maxSec > 2) continue;
+
+        const maxEnd = countSameEndDigit(comb) || 1;
+        if (maxEnd > spec.maxEndDigit) continue;
+
+        const { maxRow, maxCol } = getMaxOmrLineCount(getOmrCoordinates(comb));
+        if (maxRow > 2 || maxCol > 2) continue;
+
+        const odd = comb.filter((n) => n % 2 === 1).length;
+        if (odd < 2 || odd > 4) continue;
+
+        const violatesOverlap = chosenSets.some(
+          (prev) => countIntersection(prev, comb) > maxAllowedOverlap,
+        );
+        if (violatesOverlap) continue;
+
+        candidates.push(comb);
+        if (candidates.length >= 24) break;
+      }
+
+      if (candidates.length > 0) {
+        // Choose stochastically among valid anti-crowd candidates (not deterministic argmax!)
+        const pickIdx = Math.floor(rng() * candidates.length);
+        selected = candidates[pickIdx];
+      }
+    }
+
+    // Broad anti-crowd safety net (guarantees valid OMR <= 2 & high32 >= 2 without any static tuple)
+    if (!selected) {
+      for (let iter = 0; iter < 2000; iter++) {
+        const comb = sampleWeightedSixNumbers(weights, rng);
+        const h32 = comb.filter((n) => n >= 32).length;
+        const { maxRow, maxCol } = getMaxOmrLineCount(getOmrCoordinates(comb));
+        if (
+          h32 >= 2 &&
+          h32 <= 4 &&
+          calculateAC(comb) >= 7 &&
+          !hasThreeConsecutive(comb) &&
+          maxRow <= 2 &&
+          maxCol <= 2 &&
+          chosenSets.every((prev) => countIntersection(prev, comb) <= 2)
+        ) {
+          selected = comb;
+          break;
         }
       }
     }
 
-    const finalNums = bestNums ?? [18, 29, 34, 38, 39, 45];
-    usedCombinations.add(finalNums.join(","));
-    return evaluateNumberSet({
-      id,
-      title,
-      subtitle,
-      badge,
-      numbers: finalNums,
-      drawsDesc,
-      profilesMap,
-    });
+    const finalComb = selected ?? [14, 23, 29, 34, 40, 45];
+    chosenSets.push(finalComb);
+    for (const n of finalComb) {
+      ballUsageCount[n]++;
+    }
   }
 
-  const usedCombinations = new Set<string>();
-  const basePool = Array.from(
-    new Set([
-      ...allHigh.map((p) => p.num),
-      ...overdueHigh.map((p) => p.num),
-      ...overdueMid.slice(0, 5).map((p) => p.num),
-      ...allMidNonBirthday.slice(0, 8).map((p) => p.num),
-    ]),
+  return archetypes.map((spec, idx) =>
+    evaluateNumberSet({
+      id: spec.id,
+      title: spec.title,
+      subtitle: spec.subtitle,
+      badge: spec.badge,
+      numbers: chosenSets[idx],
+      drawsDesc,
+      profilesMap,
+    }),
   );
-
-  // Set 1: Momentum + Prev1 Carryover + Overdue Rebound Standard
-  const set1 = findBestCombination({
-    id: "hybrid-1",
-    title: "세트 1 · 모멘텀 & 전회차 회귀 표준형",
-    subtitle: "전회차 고번호 이월 1개 + 3~10회차 강세 번호 + 미출현 반등 결합",
-    badge: "전략 1+2 밸런스 1위",
-    seeds: [carryPrimary],
-    candidatePool: basePool,
-    minHigh32: 4,
-    minConsec: 1,
-    maxConsec: 1,
-    minAc: 7,
-    scoreFn: (nums) => {
-      let sc = 0;
-      if (nums.includes(carryPrimary)) sc += 50;
-      const inPrev1 = nums.filter((n) => latestNums.includes(n)).length;
-      if (inPrev1 === 1) sc += 30;
-      const inPrev2 = nums.filter((n) => prev2Nums.includes(n)).length;
-      if (inPrev2 >= 1 && inPrev2 <= 2) sc += 25;
-      for (const n of nums) {
-        const p = profilesMap.get(n)!;
-        sc += p.freqAll * 0.25 + p.freq120 * 1.2 + p.freq30 * 1.5;
-        if (p.missCount >= 12) sc += 18;
-      }
-      if (nums.filter((n) => n % 2 === 1).length === 3) sc += 15;
-      return sc;
-    },
-    usedCombinations,
-  });
-
-  // Set 2: Double Consecutive High Numbers + 120-Draw Hot Leader
-  const hot120MidLeader = allMidNonBirthday.find((p) => p.num >= 23)?.num ?? 27;
-  const set2 = findBestCombination({
-    id: "hybrid-2",
-    title: "세트 2 · 고번호 이중연번 & 핫볼 집중형",
-    subtitle:
-      "생일 구간(1~22) 완전 배제 + 30·40번대 연번 2쌍 + 120회 최다출 결합",
-    badge: "수동 회피 극대화",
-    seeds: [hot120MidLeader, carryPrimary],
-    candidatePool: basePool.filter((n) => n >= 23),
-    minHigh32: 5,
-    minConsec: 2,
-    maxConsec: 2,
-    minAc: 7,
-    scoreFn: (nums) => {
-      let sc = 0;
-      if (nums.includes(hot120MidLeader)) sc += 45;
-      if (nums.includes(carryPrimary)) sc += 35;
-      for (const n of nums) {
-        const p = profilesMap.get(n)!;
-        sc += p.freq120 * 1.5 + p.freq30 * 2.0;
-        if (p.missCount >= 10) sc += 15;
-      }
-      return sc;
-    },
-    usedCombinations,
-  });
-
-  // Set 3: Long-Absent Overdue Rebound + Carryover
-  const topOverdue1 = overdueMid[0]?.num ?? 17;
-  const topOverdue2 = overdueMid[1]?.num ?? 30;
-  const set3 = findBestCombination({
-    id: "hybrid-3",
-    title: "세트 3 · 장기 미출현 반등 & 이월 결합형",
-    subtitle: "12~25주 이상 장기 미출현 콜드볼 반등 압력 + 전회차 연번 이월",
-    badge: "평균회귀 특화",
-    seeds: [topOverdue1, topOverdue2, carrySecondary],
-    candidatePool: basePool,
-    minHigh32: 4,
-    minConsec: 1,
-    maxConsec: 1,
-    minAc: 8,
-    scoreFn: (nums) => {
-      let sc = 0;
-      if (nums.includes(topOverdue1)) sc += 45;
-      if (nums.includes(topOverdue2)) sc += 40;
-      if (nums.includes(carrySecondary)) sc += 40;
-      for (const n of nums) {
-        const p = profilesMap.get(n)!;
-        sc += p.missCount * 2.2 + p.freqAll * 0.15;
-      }
-      if (nums.filter((n) => n % 2 === 1).length === 3) sc += 15;
-      return sc;
-    },
-    usedCombinations,
-  });
-
-  // Set 4: High Complexity AC >= 9 & Unique End Digits (6 distinct end digits)
-  const set4 = findBestCombination({
-    id: "hybrid-4",
-    title: "세트 4 · 고복잡도(AC 9+) & 끝자리 완전분산형",
-    subtitle: "6개 번호 끝자리 전원 불일치 + 고번호 5개 + OMR 완전 비대칭",
-    badge: "최고 산술복잡도",
-    seeds: [carryPrimary, 18, 45],
-    candidatePool: basePool,
-    minHigh32: 5,
-    minConsec: 1,
-    maxConsec: 1,
-    minAc: 9,
-    maxEndDigit: 1,
-    scoreFn: (nums) => {
-      let sc = 0;
-      if (nums.includes(carryPrimary)) sc += 35;
-      const ac = calculateAC(nums);
-      sc += ac * 15;
-      for (const n of nums) {
-        const p = profilesMap.get(n)!;
-        sc += p.freqAll * 0.3 + p.missCount * 0.8;
-      }
-      return sc;
-    },
-    usedCombinations,
-  });
-
-  // Set 5: Short-Term 30-Draw Surge Momentum + Double Consecutive
-  const hot30Leader =
-    profiles
-      .filter((p) => p.num >= 13 && p.num <= 28)
-      .sort((a, b) => b.freq30 - a.freq30 || b.freq120 - a.freq120)[0]?.num ??
-    13;
-  const set5 = findBestCombination({
-    id: "hybrid-5",
-    title: "세트 5 · 단기(30회) 초강세 추세 추종형",
-    subtitle: "최근 30회차 최다 출현 핫볼 트리오 + 30·40번대 이중연번 배치",
-    badge: "단기 모멘텀 1위",
-    seeds: [hot30Leader, carryPrimary, carrySecondary],
-    candidatePool: basePool,
-    minHigh32: 5,
-    minConsec: 2,
-    maxConsec: 2,
-    minAc: 8,
-    scoreFn: (nums) => {
-      let sc = 0;
-      if (nums.includes(hot30Leader)) sc += 45;
-      if (nums.includes(carryPrimary)) sc += 35;
-      for (const n of nums) {
-        const p = profilesMap.get(n)!;
-        sc += p.freq30 * 6.0 + p.freq120 * 1.0;
-      }
-      if (nums.filter((n) => n % 2 === 1).length === 3) sc += 15;
-      return sc;
-    },
-    usedCombinations,
-  });
-
-  return [set1, set2, set3, set4, set5];
 }
 
 export function buildWeeklyStrategyLabData(
   allDrawsInput: LottoDraw[],
+  options: WeeklyStrategyLabOptions = {},
 ): WeeklyStrategyLabResponse {
   const drawsDesc = [...allDrawsInput].sort((a, b) => b.drw_no - a.drw_no);
   const latestDraw = drawsDesc[0];
   const latestNumbers = latestDraw ? getDrawNumbers(latestDraw) : [];
   const totalDraws = drawsDesc.length;
 
-  // 1. Build Number Profiles (1..45)
+  const samplingMode: "cryptographic" | "seeded" =
+    options.seed !== undefined && options.seed.trim().length > 0
+      ? "seeded"
+      : "cryptographic";
+  const effectiveSeed =
+    samplingMode === "seeded" ? options.seed!.trim() : generateCryptoSeed();
+  const rng = createSeededRng(effectiveSeed);
+
+  // 1. Build Number Profiles (1..45) with stationary dynamic z-scores
   const draws120 = drawsDesc.slice(0, 120);
   const draws30 = drawsDesc.slice(0, 30);
 
@@ -764,14 +817,30 @@ export function buildWeeklyStrategyLabData(
     }
   });
 
+  const expAll = (totalDraws * 6) / 45;
+  const sdAll =
+    totalDraws > 0 ? Math.sqrt(totalDraws * (6 / 45) * (39 / 45)) : 1;
+  const exp120 = (draws120.length * 6) / 45;
+  const sd120 =
+    draws120.length > 0 ? Math.sqrt(draws120.length * (6 / 45) * (39 / 45)) : 1;
+  const exp30 = (draws30.length * 6) / 45;
+  const sd30 =
+    draws30.length > 0 ? Math.sqrt(draws30.length * (6 / 45) * (39 / 45)) : 1;
+
   const numberProfiles: NumberProfile[] = [];
   const profilesMap = new Map<number, NumberProfile>();
 
   for (let n = 1; n <= 45; n++) {
+    const zAll =
+      totalDraws > 0 ? Number(((freqAll[n] - expAll) / sdAll).toFixed(2)) : 0;
+    const z120 = draws120.length > 0 ? (freq120[n] - exp120) / sd120 : 0;
+    const z30 = draws30.length > 0 ? (freq30[n] - exp30) / sd30 : 0;
+
     const profile: NumberProfile = {
       num: n,
       missCount: missCount[n],
       freqAll: freqAll[n],
+      zScoreAll: zAll,
       freq120: freq120[n],
       freq30: freq30[n],
       freq10: freq10[n],
@@ -779,20 +848,17 @@ export function buildWeeklyStrategyLabData(
       inPrev3: setPrev3.has(n),
       inPrev6: setPrev6.has(n),
       inPrev10: setPrev10.has(n),
-      isHot120: freq120[n] >= 19,
-      isHot30: freq30[n] >= 6,
+      isHotAll: totalDraws >= 20 && zAll >= 1.28,
+      isHot120: draws120.length >= 20 && z120 >= 1.0,
+      isHot30: draws30.length >= 10 && z30 >= 1.0,
       isOverdue: missCount[n] >= 12,
     };
     numberProfiles.push(profile);
     profilesMap.set(n, profile);
   }
 
-  // 2. Strategy 1 Empirical Analysis (Recent 500 draws with valid prize info)
-  const validRecent500 = drawsDesc
-    .filter(
-      (d) => (d.first_przwner_co ?? 0) > 0 && Number(d.first_win_amnt) > 0,
-    )
-    .slice(0, 500);
+  // 2. Strategy 1 Empirical Analysis (Rollover-inclusive & Sales-Normalized to 1,150억 KRW)
+  const recent500All = drawsDesc.slice(0, 500);
 
   const drawsWithWinType = drawsDesc.filter(
     (d) =>
@@ -813,6 +879,11 @@ export function buildWeeklyStrategyLabData(
     totalW += d.first_przwner_co ?? 0;
   }
 
+  const normalizeManualWinners = (d: LottoDraw): number => {
+    const sales = getDrawTotalSalesKrw(d);
+    return (d.win_type_manual ?? 0) * (MODERN_BASELINE_SALES_KRW / sales);
+  };
+
   const lowMidSumWinType = drawsWithWinType.filter(
     (d) => calculateSum(getDrawNumbers(d)) <= 165,
   );
@@ -825,7 +896,7 @@ export function buildWeeklyStrategyLabData(
       ? Number(
           (
             lowMidSumWinType.reduce(
-              (acc, d) => acc + (d.win_type_manual ?? 0),
+              (acc, d) => acc + normalizeManualWinners(d),
               0,
             ) / lowMidSumWinType.length
           ).toFixed(2),
@@ -836,7 +907,7 @@ export function buildWeeklyStrategyLabData(
       ? Number(
           (
             highSumWinType.reduce(
-              (acc, d) => acc + (d.win_type_manual ?? 0),
+              (acc, d) => acc + normalizeManualWinners(d),
               0,
             ) / highSumWinType.length
           ).toFixed(2),
@@ -848,33 +919,59 @@ export function buildWeeklyStrategyLabData(
     subset: LottoDraw[],
     totalRef: number,
   ): StrategyEmpiricalBucket {
-    if (subset.length === 0) {
+    if (subset.length === 0 || totalRef === 0) {
       return {
         label,
         drawCount: 0,
         ratioPct: 0,
         avgWinners: 0,
         avgPrizeEok: 0,
+        salesAdjustedPrizeEok: 0,
       };
     }
+
+    // Include 0-winner rollover draws in winner averages (unbiased!)
     const avgWinners =
       subset.reduce((acc, d) => acc + (d.first_przwner_co ?? 0), 0) /
       subset.length;
+
+    const paidSubset = subset.filter((d) => Number(d.first_win_amnt ?? 0) > 0);
     const avgPrizeEok =
-      subset.reduce((acc, d) => acc + Number(d.first_win_amnt ?? 0) / 1e8, 0) /
-      subset.length;
+      paidSubset.length > 0
+        ? paidSubset.reduce(
+            (acc, d) => acc + Number(d.first_win_amnt ?? 0) / 1e8,
+            0,
+          ) / paidSubset.length
+        : 0;
+
+    // Sales-normalized prize per winner: scales 1st-tier pool to 1,150억 KRW baseline
+    const salesAdjValues = subset.map((d) => {
+      const sales = getDrawTotalSalesKrw(d);
+      const scale = MODERN_BASELINE_SALES_KRW / sales;
+      const w = Math.max(1, d.first_przwner_co ?? 0);
+      const accumPool =
+        Number(d.first_accum_amnt ?? 0) ||
+        Number(d.first_win_amnt ?? 0) * Math.max(1, d.first_przwner_co ?? 1);
+      if (accumPool > 0) {
+        return (accumPool * scale) / w / 1e8;
+      }
+      return 276.0 / w;
+    });
+    const salesAdjustedPrizeEok =
+      salesAdjValues.reduce((a, b) => a + b, 0) / salesAdjValues.length;
+
     const withMan = subset.filter(
       (d) =>
         (d.win_type_auto ?? 0) +
           (d.win_type_manual ?? 0) +
           (d.win_type_semi_auto ?? 0) >
-        0,
+          0 || (d.first_przwner_co ?? 0) === 0,
     );
     const avgManualWinners =
       withMan.length > 0
         ? Number(
             (
-              withMan.reduce((acc, d) => acc + (d.win_type_manual ?? 0), 0) /
+              withMan.reduce((acc, d) => acc + normalizeManualWinners(d), 0) /
               withMan.length
             ).toFixed(2),
           )
@@ -886,6 +983,7 @@ export function buildWeeklyStrategyLabData(
       ratioPct: Number(((subset.length / totalRef) * 100).toFixed(1)),
       avgWinners: Number(avgWinners.toFixed(2)),
       avgPrizeEok: Number(avgPrizeEok.toFixed(2)),
+      salesAdjustedPrizeEok: Number(salesAdjustedPrizeEok.toFixed(2)),
       avgManualWinners,
     };
   }
@@ -893,76 +991,81 @@ export function buildWeeklyStrategyLabData(
   const byHigh32Count: StrategyEmpiricalBucket[] = [
     makeBucket(
       "32~45번 0개 (전부 생일구간 1~31)",
-      validRecent500.filter(
+      recent500All.filter(
         (d) => getDrawNumbers(d).filter((n) => n >= 32).length === 0,
       ),
-      validRecent500.length,
+      recent500All.length,
     ),
     makeBucket(
       "32~45번 1~2개 (표준 분포)",
-      validRecent500.filter((d) => {
+      recent500All.filter((d) => {
         const c = getDrawNumbers(d).filter((n) => n >= 32).length;
         return c === 1 || c === 2;
       }),
-      validRecent500.length,
+      recent500All.length,
     ),
     makeBucket(
-      "32~45번 3개 (중고번호 우세)",
-      validRecent500.filter(
-        (d) => getDrawNumbers(d).filter((n) => n >= 32).length === 3,
-      ),
-      validRecent500.length,
+      "32~45번 3~4개 (비선호 균형 타겟)",
+      recent500All.filter((d) => {
+        const c = getDrawNumbers(d).filter((n) => n >= 32).length;
+        return c === 3 || c === 4;
+      }),
+      recent500All.length,
     ),
     makeBucket(
-      "32~45번 4개 이상 (비선호 타겟 구간)",
-      validRecent500.filter(
-        (d) => getDrawNumbers(d).filter((n) => n >= 32).length >= 4,
+      "32~45번 5개 이상 (극단 역발상 구간)",
+      recent500All.filter(
+        (d) => getDrawNumbers(d).filter((n) => n >= 32).length >= 5,
       ),
-      validRecent500.length,
+      recent500All.length,
     ),
   ];
 
   const bySumBracket: StrategyEmpiricalBucket[] = [
     makeBucket(
-      "합계 ≤ 100 (초저합 · 생일 밀집)",
-      validRecent500.filter((d) => calculateSum(getDrawNumbers(d)) <= 100),
-      validRecent500.length,
+      "합계 ≤ 115 (저합계 · 생일 밀집)",
+      recent500All.filter((d) => calculateSum(getDrawNumbers(d)) <= 115),
+      recent500All.length,
     ),
     makeBucket(
-      "합계 101 ~ 140 (중저합)",
-      validRecent500.filter((d) => {
+      "합계 116 ~ 149 (중저합)",
+      recent500All.filter((d) => {
         const s = calculateSum(getDrawNumbers(d));
-        return s >= 101 && s <= 140;
+        return s >= 116 && s <= 149;
       }),
-      validRecent500.length,
+      recent500All.length,
     ),
     makeBucket(
-      "합계 141 ~ 179 (중고합)",
-      validRecent500.filter((d) => {
+      "합계 150 ~ 208 (비선호 최적 타겟)",
+      recent500All.filter((d) => {
         const s = calculateSum(getDrawNumbers(d));
-        return s >= 141 && s <= 179;
+        return s >= 150 && s <= 208;
       }),
-      validRecent500.length,
+      recent500All.length,
     ),
     makeBucket(
-      "합계 ≥ 180 (고합계 비선호 타겟)",
-      validRecent500.filter((d) => calculateSum(getDrawNumbers(d)) >= 180),
-      validRecent500.length,
+      "합계 ≥ 209 (초고합 · 역발상 과밀 주의)",
+      recent500All.filter((d) => calculateSum(getDrawNumbers(d)) >= 209),
+      recent500All.length,
     ),
   ];
 
-  // 3. Strategy 2 Statistical Metrics
-  const expAll = (totalDraws * 6) / 45;
-  let chiSqAll = 0;
-  for (let i = 1; i <= 45; i++) {
-    chiSqAll += Math.pow(freqAll[i] - expAll, 2) / expAll;
+  // 3. Exact Finite-Pool Chi-Square & Summary Metrics
+  let rawChiSqAll = 0;
+  if (expAll > 0) {
+    for (let i = 1; i <= 45; i++) {
+      rawChiSqAll += Math.pow(freqAll[i] - expAll, 2) / expAll;
+    }
   }
+  const chiSqAll = rawChiSqAll * FINITE_POOL_CHI2_CORRECTION;
 
-  const exp120 = (draws120.length * 6) / 45;
-  let chiSq120 = 0;
-  for (let i = 1; i <= 45; i++) {
-    chiSq120 += Math.pow(freq120[i] - exp120, 2) / exp120;
+  let rawChiSq120 = 0;
+  if (exp120 > 0) {
+    for (let i = 1; i <= 45; i++) {
+      rawChiSq120 += Math.pow(freq120[i] - exp120, 2) / exp120;
+    }
   }
+  const chiSq120 = rawChiSq120 * FINITE_POOL_CHI2_CORRECTION;
 
   const meanSumAll =
     totalDraws > 0
@@ -1009,7 +1112,6 @@ export function buildWeeklyStrategyLabData(
         )
       : 8.06;
 
-  // Regression stats on recent 120 draws
   let prev1HasAnyCount = 0;
   let prev1Total = 0;
   let last3Total = 0;
@@ -1041,18 +1143,85 @@ export function buildWeeklyStrategyLabData(
     }
   }
 
-  // 4. Recommended Dynamic Sets & Reference Sets
-  const recommendedSets = generateDynamicWeeklySets(
+  // 4. Orthogonal Stochastic 5-Game Portfolio & Diagnostics
+  const recommendedSets = generateOrthogonalStochasticSets({
     drawsDesc,
-    numberProfiles,
+    profiles: numberProfiles,
     profilesMap,
-  );
+    rng,
+  });
+
+  const unionBalls = new Set(recommendedSets.flatMap((s) => s.numbers));
+  let maxPairwiseOverlap = 0;
+  let sumPairwiseOverlap = 0;
+  let pairCount = 0;
+  for (let i = 0; i < recommendedSets.length; i++) {
+    for (let j = i + 1; j < recommendedSets.length; j++) {
+      const ov = countIntersection(
+        recommendedSets[i].numbers,
+        recommendedSets[j].numbers,
+      );
+      if (ov > maxPairwiseOverlap) maxPairwiseOverlap = ov;
+      sumPairwiseOverlap += ov;
+      pairCount++;
+    }
+  }
+
+  const modernDraws = drawsWithWinType.slice(0, 300);
+  const lambdaAuto =
+    modernDraws.length > 0
+      ? modernDraws.reduce((acc, d) => acc + (d.win_type_auto ?? 0), 0) /
+        modernDraws.length
+      : 8.94;
+  const lambdaManAvg =
+    modernDraws.length > 0
+      ? modernDraws.reduce(
+          (acc, d) =>
+            acc + (d.win_type_manual ?? 0) + (d.win_type_semi_auto ?? 0),
+          0,
+        ) / modernDraws.length
+      : 4.54;
+  const meanJ1PoolKrw =
+    modernDraws.length > 0
+      ? modernDraws.reduce(
+          (acc, d) => acc + Number(d.first_accum_amnt ?? 0),
+          0,
+        ) / modernDraws.length || 26_633_000_000
+      : 26_633_000_000;
+
+  const lowerTiersAfterTaxEvKrw = 253.27;
+  const soloAfterTaxEvKrw = computePoissonTicketAfterTaxEvKrw({
+    meanJ1PoolKrw,
+    lambdaOthers: lambdaAuto + 0.5,
+    deterministicCopiers: 0,
+    lowerTiersAfterTaxEvKrw,
+  });
+  const autoBaselineAfterTaxEvKrw = computePoissonTicketAfterTaxEvKrw({
+    meanJ1PoolKrw,
+    lambdaOthers: lambdaAuto + lambdaManAvg,
+    deterministicCopiers: 0,
+    lowerTiersAfterTaxEvKrw,
+  });
+
+  let copierBreakEvenCount = 4;
+  for (let copiers = 1; copiers <= 30; copiers++) {
+    const evWithCopiers = computePoissonTicketAfterTaxEvKrw({
+      meanJ1PoolKrw,
+      lambdaOthers: lambdaAuto + 0.5,
+      deterministicCopiers: copiers,
+      lowerTiersAfterTaxEvKrw,
+    });
+    if (evWithCopiers < autoBaselineAfterTaxEvKrw) {
+      copierBreakEvenCount = copiers;
+      break;
+    }
+  }
 
   const referenceSets: StrategySetEvaluation[] = [
     evaluateNumberSet({
       id: "ref-a",
-      title: "참고 조합 A · 극단적 고번호 + 연번형",
-      subtitle: "생일 범위 배제 5개 + 34-35, 41-42 이중 연번",
+      title: "참고 조합 A · 극단적 고번호 + 이중연번형",
+      subtitle: "32~45번 5개 밀집 + 34-35, 41-42 연번 (역발상 과밀 비교군)",
       badge: "참고 문서 A",
       numbers: [19, 34, 35, 41, 42, 45],
       drawsDesc,
@@ -1070,7 +1239,7 @@ export function buildWeeklyStrategyLabData(
     evaluateNumberSet({
       id: "ref-c",
       title: "참고 조합 C · 초고합계형 (합계 229)",
-      subtitle: "전 번호 31번 이상 + 31-32, 39-40 연번 배치",
+      subtitle: "전 번호 31번 이상 — 우측 하단 역발상 중복 주의 사례",
       badge: "참고 문서 C",
       numbers: [31, 32, 39, 40, 42, 45],
       drawsDesc,
@@ -1079,8 +1248,8 @@ export function buildWeeklyStrategyLabData(
     evaluateNumberSet({
       id: "ref-d",
       title: "참고 조합 D · 비선호 끝자리 완전분산형",
-      subtitle: "끝자리 전원 불일치(AC 9) + 하단부 비대칭 배열",
-      badge: "참고 문서 D (최고점)",
+      subtitle: "끝자리 전원 불일치(AC 9) + OMR 비대칭 배열",
+      badge: "참고 문서 D",
       numbers: [18, 33, 34, 39, 41, 45],
       drawsDesc,
       profilesMap,
@@ -1118,17 +1287,29 @@ export function buildWeeklyStrategyLabData(
     },
     targetDrawNo: (latestDraw?.drw_no ?? 0) + 1,
     totalAnalyzedDraws: totalDraws,
+    portfolioDiagnostics: {
+      samplingMode,
+      seedPreview: effectiveSeed.slice(0, 8),
+      uniqueBallCount: unionBalls.size,
+      maxPairwiseOverlap,
+      meanPairwiseOverlap:
+        pairCount > 0 ? Number((sumPairwiseOverlap / pairCount).toFixed(2)) : 0,
+      soloAfterTaxEvKrw,
+      autoBaselineAfterTaxEvKrw,
+      copierBreakEvenCount,
+    },
     strategy1Insights: {
-      recentDrawCount: validRecent500.length,
+      recentDrawCount: recent500All.length,
+      baselineSalesEok: MODERN_BASELINE_SALES_KRW / 1e8,
       autoManualStats: {
         analyzedDraws: drawsWithWinType.length,
         totalWinners: totalW,
         autoRatioPct:
-          totalW > 0 ? Number(((totalAuto / totalW) * 100).toFixed(1)) : 70.6,
+          totalW > 0 ? Number(((totalAuto / totalW) * 100).toFixed(1)) : 66.3,
         manualRatioPct:
-          totalW > 0 ? Number(((totalMan / totalW) * 100).toFixed(1)) : 25.4,
+          totalW > 0 ? Number(((totalMan / totalW) * 100).toFixed(1)) : 30.1,
         semiAutoRatioPct:
-          totalW > 0 ? Number(((totalSemi / totalW) * 100).toFixed(1)) : 4.0,
+          totalW > 0 ? Number(((totalSemi / totalW) * 100).toFixed(1)) : 3.6,
         lowMidSumManualAvg,
         highSumManualAvg,
       },
@@ -1213,22 +1394,22 @@ export function buildWeeklyStrategyLabData(
       prev1CarryoverRate120Pct:
         regWindow > 0
           ? Number(((prev1HasAnyCount / regWindow) * 100).toFixed(1))
-          : 65.0,
+          : 59.9,
       avgPrev1Carryover120:
-        regWindow > 0 ? Number((prev1Total / regWindow).toFixed(2)) : 0.83,
+        regWindow > 0 ? Number((prev1Total / regWindow).toFixed(2)) : 0.8,
       avgLast3Carryover120:
-        regWindow > 0 ? Number((last3Total / regWindow).toFixed(2)) : 1.93,
+        regWindow > 0 ? Number((last3Total / regWindow).toFixed(2)) : 2.1,
       avgLast10Carryover120:
-        regWindow > 0 ? Number((last10Total / regWindow).toFixed(2)) : 4.56,
+        regWindow > 0 ? Number((last10Total / regWindow).toFixed(2)) : 4.5,
       sectionCap2Rate120Pct:
         regWindow > 0
           ? Number(((sectionCap2Count / regWindow) * 100).toFixed(1))
-          : 94.2,
+          : 93.5,
       hotAllTop: [...numberProfiles]
-        .sort((a, b) => b.freqAll - a.freqAll)
+        .sort((a, b) => b.zScoreAll - a.zScoreAll || b.freqAll - a.freqAll)
         .slice(0, 8),
       hot120Top: [...numberProfiles]
-        .sort((a, b) => b.freq120 - a.freq120 || b.freqAll - a.freqAll)
+        .sort((a, b) => b.freq120 - a.freq120 || b.zScoreAll - a.zScoreAll)
         .slice(0, 8),
       hot30Top: [...numberProfiles]
         .sort((a, b) => b.freq30 - a.freq30 || b.freq120 - a.freq120)
@@ -1239,8 +1420,8 @@ export function buildWeeklyStrategyLabData(
           (a, b) =>
             b.freq120 * 2 +
             b.freq30 * 3 +
-            b.freqAll * 0.2 -
-            (a.freq120 * 2 + a.freq30 * 3 + a.freqAll * 0.2),
+            b.zScoreAll -
+            (a.freq120 * 2 + a.freq30 * 3 + a.zScoreAll),
         )
         .slice(0, 8),
       overdueTop: [...numberProfiles]

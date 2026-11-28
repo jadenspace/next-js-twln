@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Copy,
+  Dices,
   Grid3X3,
   RefreshCw,
   ShieldCheck,
@@ -50,6 +51,7 @@ import type {
 export function StrategyLabManagement() {
   const [baseDrawInput, setBaseDrawInput] = useState("");
   const [submittedBaseDraw, setSubmittedBaseDraw] = useState("");
+  const [sampleNonce, setSampleNonce] = useState(0);
   const [selectedSet, setSelectedSet] = useState<StrategySetEvaluation | null>(
     null,
   );
@@ -59,7 +61,7 @@ export function StrategyLabManagement() {
 
   const { data, isLoading, isFetching, error, refetch } =
     useQuery<WeeklyStrategyLabResponse>({
-      queryKey: ["admin", "lotto-strategy-lab", submittedBaseDraw],
+      queryKey: ["admin", "lotto-strategy-lab", submittedBaseDraw, sampleNonce],
       queryFn: async () => {
         const params = new URLSearchParams();
         if (submittedBaseDraw) {
@@ -67,6 +69,7 @@ export function StrategyLabManagement() {
         }
         const response = await fetch(
           `/api/admin/lotto-strategy-lab?${params.toString()}`,
+          { cache: "no-store" },
         );
         if (!response.ok) {
           const result = await response.json().catch(() => ({}));
@@ -90,8 +93,14 @@ export function StrategyLabManagement() {
     }
     if (numberFilter === "hot") {
       return [...list]
-        .filter((p) => p.isHot120 || p.isHot30 || p.freqAll >= 175)
-        .sort((a, b) => b.freq30 * 2 + b.freq120 - (a.freq30 * 2 + a.freq120));
+        .filter((p) => p.isHot120 || p.isHot30 || p.isHotAll)
+        .sort(
+          (a, b) =>
+            b.freq30 * 2 +
+            b.freq120 +
+            b.zScoreAll -
+            (a.freq30 * 2 + a.freq120 + a.zScoreAll),
+        );
     }
     return list;
   }, [data?.numberProfiles, numberFilter]);
@@ -110,7 +119,7 @@ export function StrategyLabManagement() {
     );
     navigator.clipboard.writeText(lines.join("\n"));
     toast.success(
-      `${data.targetDrawNo}회차 통합 추천 5게임 전체가 복사되었습니다.`,
+      `${data.targetDrawNo}회차 직교 비선호 5게임 전체가 복사되었습니다.`,
     );
   };
 
@@ -119,7 +128,8 @@ export function StrategyLabManagement() {
       <div className="flex flex-col items-center justify-center gap-3 py-20">
         <Spinner className="text-primary" />
         <p className="text-sm text-muted-foreground">
-          전 회차 당첨 데이터 및 주간 하이브리드 전략을 계산하는 중입니다...
+          전 회차 판매액 정규화 통계 및 독립 비선호 포트폴리오를 산출하는
+          중입니다...
         </p>
       </div>
     );
@@ -133,7 +143,13 @@ export function StrategyLabManagement() {
     );
   }
 
-  const { baseDraw, targetDrawNo, strategy1Insights, strategy2Insights } = data;
+  const {
+    baseDraw,
+    targetDrawNo,
+    portfolioDiagnostics,
+    strategy1Insights,
+    strategy2Insights,
+  } = data;
 
   return (
     <div className="space-y-8">
@@ -143,7 +159,7 @@ export function StrategyLabManagement() {
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
               <Badge className="bg-primary text-primary-foreground">
-                제{targetDrawNo}회차 대비 주간 리포트
+                제{targetDrawNo}회차 대비 주간 전략
               </Badge>
               <Badge variant="outline">
                 기준 데이터: 1 ~ {baseDraw.drawNo}회 ({baseDraw.drawDate} 추첨
@@ -152,16 +168,22 @@ export function StrategyLabManagement() {
               <Badge variant="secondary">
                 누적 {data.totalAnalyzedDraws}회차 전수 반영
               </Badge>
+              <Badge variant="outline">
+                추출 시드 #{portfolioDiagnostics.seedPreview}
+              </Badge>
             </div>
             <CardTitle className="text-2xl">
-              주간 번호선정 전략 연구소 (전략 1 비선호 × 전략 2 추세·회귀 통합)
+              주간 번호선정 전략 연구소 (파리뮤추얼 비선호 × 직교 포트폴리오)
             </CardTitle>
             <CardDescription className="leading-relaxed break-keep">
-              매주 토요일 최신 당첨번호 반영 시 자동으로{" "}
-              <strong>이월수(회귀)</strong>, <strong>장기 미출현(Cold)</strong>,{" "}
-              <strong>120회/30회 단기 강세(Hot)</strong>를 재계산하여{" "}
-              <strong>비선호 고기댓값(EV) 5대 원칙</strong>에 맞는 실전 5게임을
-              설계합니다.
+              모든 단일 조합의 당첨 확률은 <strong>1/8,145,060</strong>으로
+              동일합니다. 본 엔진은 당첨 시 공동 당첨자를 줄이는{" "}
+              <strong>
+                수동 과밀 회피(생일 1~12번 및 역발상 5고번호 동시 배제)
+              </strong>
+              와 자기 충돌을 막는{" "}
+              <strong>암호학적 확률 추출 + 게임 간 중복 상한(≤2개)</strong>을
+              결합해 조건부 세후 기댓값과 커버리지를 최적화합니다.
             </CardDescription>
           </div>
 
@@ -205,11 +227,10 @@ export function StrategyLabManagement() {
         </CardHeader>
 
         <CardContent className="space-y-4">
-          <div className="grid gap-4 rounded-xl border bg-card p-4 lg:grid-cols-[1.4fr_1fr]">
+          <div className="grid gap-4 rounded-xl border bg-card p-4 lg:grid-cols-[1.35fr_1fr]">
             <div className="space-y-2">
               <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                직전 제{baseDraw.drawNo}회 ({baseDraw.drawDate}) 당첨 결과 및
-                이월 기준점
+                직전 제{baseDraw.drawNo}회 ({baseDraw.drawDate}) 당첨 결과 요약
               </p>
               <div className="flex flex-wrap items-center gap-2.5">
                 {baseDraw.numbers.map((num) => (
@@ -252,25 +273,26 @@ export function StrategyLabManagement() {
               </div>
               <div>
                 <p className="text-xs text-muted-foreground">
-                  최근 120회 전회차 이월 확률
+                  단독 세후 기댓값 (1,000원당)
                 </p>
                 <p className="mt-1 text-lg font-bold text-primary">
-                  {strategy2Insights.prev1CarryoverRate120Pct}%
+                  {portfolioDiagnostics.soloAfterTaxEvKrw}원
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  회차당 평균 {strategy2Insights.avgPrev1Carryover120}개 재출현
+                  일반 자동 {portfolioDiagnostics.autoBaselineAfterTaxEvKrw}원 (
+                  {portfolioDiagnostics.copierBreakEvenCount}명 복사 시 역전)
                 </p>
               </div>
               <div>
                 <p className="text-xs text-muted-foreground">
-                  수동 당첨자 억제 효과
+                  판매액 정규화 수동 감소
                 </p>
                 <p className="mt-1 text-lg font-bold text-emerald-600">
                   {strategy1Insights.autoManualStats.lowMidSumManualAvg}명 →{" "}
                   {strategy1Insights.autoManualStats.highSumManualAvg}명
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  고합계(≥166) 구간 수동 반감
+                  {strategy1Insights.baselineSalesEok}억 판매액 환산 기준
                 </p>
               </div>
             </div>
@@ -278,28 +300,69 @@ export function StrategyLabManagement() {
         </CardContent>
       </Card>
 
-      {/* 2. 이번 주 제N+1회 대비 실전 통합 추천 5세트 (가장 자주 쓰는 영역) */}
+      {/* 2. 이번 주 제N+1회 대비 직교 확률추출 추천 5세트 */}
       <Card className="border-2 border-primary/30 shadow-sm">
         <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="space-y-1">
             <CardTitle className="flex items-center gap-2 text-xl">
               <Sparkles className="h-5 w-5 text-primary" />제{targetDrawNo}회
-              대비 주간 하이브리드 추천 5게임 (자동 산출)
+              대비 직교 비선호 5게임 포트폴리오 (독립 확률 추출)
             </CardTitle>
             <CardDescription>
-              제{baseDraw.drawNo}회까지의 통계 추세(이월·핫볼·장기미출현)와
-              비선호 고기댓값 설계 5원칙(32~45번 4~5개, 합계 192~224, AC≥7,
-              5구간·끝수 최대 2개, OMR 행·열 최대 2개)을 동시에 통과한 최적
-              조합입니다.
+              광역 비선호 유효 공간(약 45만 조합)에서 암호학적 난수로 추출하여
+              타인과의 결정론적 중복을 차단했습니다. 5게임 전체가{" "}
+              <strong>
+                총 {portfolioDiagnostics.uniqueBallCount}개의 서로 다른 번호
+              </strong>
+              를 커버하며 게임 간 최대 중복은{" "}
+              <strong>{portfolioDiagnostics.maxPairwiseOverlap}개 이하</strong>
+              로 제한됩니다.
             </CardDescription>
           </div>
-          <Button onClick={handleCopyAllRecommended} className="gap-2 shrink-0">
-            <Copy className="h-4 w-4" />
-            추천 5게임 전체 복사
-          </Button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Button
+              variant="outline"
+              onClick={() => setSampleNonce((n) => n + 1)}
+              disabled={isFetching}
+              className="gap-1.5"
+            >
+              <Dices className="h-4 w-4" />
+              독립 시드 재추출
+            </Button>
+            <Button onClick={handleCopyAllRecommended} className="gap-2">
+              <Copy className="h-4 w-4" />
+              추천 5게임 전체 복사
+            </Button>
+          </div>
         </CardHeader>
 
         <CardContent className="space-y-4">
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            <StatMiniBox
+              label="5게임 고유 커버리지"
+              value={`${portfolioDiagnostics.uniqueBallCount}개 / 45개`}
+              sub="목표 22~28개 광역 분산"
+            />
+            <StatMiniBox
+              label="게임 간 최대/평균 중복"
+              value={`최대 ${portfolioDiagnostics.maxPairwiseOverlap}개`}
+              sub={`쌍별 평균 ${portfolioDiagnostics.meanPairwiseOverlap}개`}
+            />
+            <StatMiniBox
+              label="세후 기댓값 우위"
+              value={`+${(
+                portfolioDiagnostics.soloAfterTaxEvKrw -
+                portfolioDiagnostics.autoBaselineAfterTaxEvKrw
+              ).toFixed(1)}원`}
+              sub="자동 대비 손실폭 축소치"
+            />
+            <StatMiniBox
+              label="공유 파괴 임계점"
+              value={`${portfolioDiagnostics.copierBreakEvenCount}명 이상`}
+              sub="동일 번호 공유 금지 권장"
+            />
+          </div>
+
           <div className="grid gap-4 lg:grid-cols-1">
             {data.recommendedSets.map((set) => (
               <StrategySetCard
@@ -324,34 +387,36 @@ export function StrategyLabManagement() {
                 variant="outline"
                 className="border-emerald-500/40 text-emerald-700"
               >
-                전략 1 검증 · 중복 당첨 회피 (기댓값 극대화)
+                전략 1 검증 · 파리뮤추얼 공동 당첨자 억제
               </Badge>
               <span className="text-xs text-muted-foreground">
-                최근 {strategy1Insights.recentDrawCount}회차 실측
+                최근 {strategy1Insights.recentDrawCount}회차 (이월 포함·판매액
+                보정)
               </span>
             </div>
             <CardTitle className="mt-2 text-lg">
-              비선호 고번호(32~45)·고합계 구간의 실제 당첨금 상승 효과
+              구간별 판매액 정규화({strategy1Insights.baselineSalesEok}억 기준)
+              1등 수령액 비교
             </CardTitle>
             <CardDescription className="break-keep">
-              현대 로또 1등 당첨자의{" "}
+              1등 당첨자의{" "}
               <strong>
-                {strategy1Insights.autoManualStats.autoRatioPct}%는 자동(완전
+                {strategy1Insights.autoManualStats.autoRatioPct}%는 자동(균등
                 난수)
               </strong>
               이고{" "}
               <strong>
                 {strategy1Insights.autoManualStats.manualRatioPct}%가 수동
               </strong>
-              입니다. 비선호 전략은 자동 당첨자(평균 ~10명)를 없애진 못하지만,{" "}
-              <strong>수동 중복 대참사(25~63명 당첨)를 원천 차단</strong>해 평균
-              당첨금을 약 20억 → 27억~50억 원으로 끌어올립니다.
+              입니다. 32~45번을 3~4개 배치하고 생일·직선 마킹을 피하면 생일 밀집
+              구간의 다중 당첨 참사를 방어할 수 있으나, 5개 이상 극단 배치는
+              역발상 수동 패턴족과 다시 겹칩니다.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-5">
             <div>
               <p className="mb-2 text-xs font-semibold text-muted-foreground">
-                ① 32~45번(비생일 구간) 포함 개수별 평균 당첨자 및 1등 당첨금
+                ① 32~45번 포함 개수별 평균 당첨자 및 판매액 보정 1등금
               </p>
               <Table>
                 <TableHeader>
@@ -359,7 +424,7 @@ export function StrategyLabManagement() {
                     <TableHead>32~45번 개수</TableHead>
                     <TableHead className="text-right">출현 비율</TableHead>
                     <TableHead className="text-right">평균 당첨자</TableHead>
-                    <TableHead className="text-right">평균 1등금</TableHead>
+                    <TableHead className="text-right">보정 1등금</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -367,7 +432,7 @@ export function StrategyLabManagement() {
                     <TableRow
                       key={row.label}
                       className={cn(
-                        row.label.includes("4개 이상") &&
+                        row.label.includes("3~4개") &&
                           "bg-emerald-50/70 font-semibold dark:bg-emerald-950/20",
                       )}
                     >
@@ -381,7 +446,7 @@ export function StrategyLabManagement() {
                         {row.avgWinners}명
                       </TableCell>
                       <TableCell className="text-right text-xs sm:text-sm font-semibold text-emerald-700 dark:text-emerald-400">
-                        {row.avgPrizeEok}억 원
+                        {row.salesAdjustedPrizeEok}억 원
                       </TableCell>
                     </TableRow>
                   ))}
@@ -391,7 +456,7 @@ export function StrategyLabManagement() {
 
             <div>
               <p className="mb-2 text-xs font-semibold text-muted-foreground">
-                ② 당첨번호 총합 구간별 평균 당첨자 및 1등 당첨금
+                ② 당첨번호 총합 구간별 평균 당첨자 및 판매액 보정 1등금
               </p>
               <Table>
                 <TableHeader>
@@ -399,7 +464,7 @@ export function StrategyLabManagement() {
                     <TableHead>번호 총합 구간</TableHead>
                     <TableHead className="text-right">출현 비율</TableHead>
                     <TableHead className="text-right">평균 당첨자</TableHead>
-                    <TableHead className="text-right">평균 1등금</TableHead>
+                    <TableHead className="text-right">보정 1등금</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -407,7 +472,7 @@ export function StrategyLabManagement() {
                     <TableRow
                       key={row.label}
                       className={cn(
-                        row.label.includes("180") &&
+                        row.label.includes("150 ~ 208") &&
                           "bg-emerald-50/70 font-semibold dark:bg-emerald-950/20",
                       )}
                     >
@@ -421,7 +486,7 @@ export function StrategyLabManagement() {
                         {row.avgWinners}명
                       </TableCell>
                       <TableCell className="text-right text-xs sm:text-sm font-semibold text-emerald-700 dark:text-emerald-400">
-                        {row.avgPrizeEok}억 원
+                        {row.salesAdjustedPrizeEok}억 원
                       </TableCell>
                     </TableRow>
                   ))}
@@ -433,7 +498,7 @@ export function StrategyLabManagement() {
               <div className="rounded-xl border border-amber-300/70 bg-amber-50/50 p-3.5 dark:bg-amber-950/20">
                 <p className="flex items-center gap-1.5 text-xs font-bold text-amber-800 dark:text-amber-300">
                   <AlertTriangle className="h-4 w-4" />
-                  역(逆)패턴 함정 실제 사례 (회피 필수)
+                  수동 중복 함정 실제 사례 (회피 필수)
                 </p>
                 <ul className="mt-2 space-y-2 text-xs text-muted-foreground">
                   {strategy1Insights.trapExamples.map((ex) => (
@@ -450,7 +515,7 @@ export function StrategyLabManagement() {
               <div className="rounded-xl border border-emerald-300/70 bg-emerald-50/50 p-3.5 dark:bg-emerald-950/20">
                 <p className="flex items-center gap-1.5 text-xs font-bold text-emerald-800 dark:text-emerald-300">
                   <ShieldCheck className="h-4 w-4" />
-                  비선호 소수 당첨 대박 실제 사례
+                  비선호 소수 당첨 실제 사례
                 </p>
                 <ul className="mt-2 space-y-2 text-xs text-muted-foreground">
                   {strategy1Insights.jackpotExamples.map((ex) => (
@@ -475,32 +540,22 @@ export function StrategyLabManagement() {
                 variant="outline"
                 className="border-blue-500/40 text-blue-700"
               >
-                전략 2 검증 · 제{baseDraw.drawNo}회 기준 추세·회귀·미출현 흐름
+                구조 진단 · 비복원 균등성 및 조합 분산도
               </Badge>
               <span className="text-xs text-muted-foreground">
-                카이제곱 χ²={strategy2Insights.chiSquareAll} (정상 균등분포)
+                비복원 보정 χ²={strategy2Insights.chiSquareAll} (df=44 균등
+                부합)
               </span>
             </div>
             <CardTitle className="mt-2 text-lg">
-              현재 회차({baseDraw.drawNo}회) 실시간 핫볼·콜드볼 및 구조적 추세
+              제{baseDraw.drawNo}회 기준 사후 분포 진단 (확률 착시 주의)
             </CardTitle>
             <CardDescription className="break-keep">
-              기계적 편향은 없으나(χ²={strategy2Insights.chiSquareAll} &lt;
-              임계값 60.48),{" "}
-              <strong>
-                전회차 이월({strategy2Insights.prev1CarryoverRate120Pct}%)
-              </strong>
-              ,{" "}
-              <strong>
-                최근 10회차 내 번호 재출현(평균{" "}
-                {strategy2Insights.avgLast10Carryover120}개)
-              </strong>
-              ,{" "}
-              <strong>
-                5단위 동일구간 2개 이하 분산(
-                {strategy2Insights.sectionCap2Rate120Pct}%)
-              </strong>
-              은 압도적인 통계적 확률 밀도를 가집니다.
+              비복원 초기하 보정 카이제곱(χ²={strategy2Insights.chiSquareAll}
+              )이 증명하듯 추첨기는 기억이 없습니다. 이월·핫볼·장기미출현 번호의
+              차기 회차 출현 확률은 모두 <strong>13.33%(6/45)</strong>로
+              동일하며, 아래 지표는 수동 패턴 편중을 점검하는{" "}
+              <strong>사후 분포 참고치</strong>로만 활용합니다.
             </CardDescription>
           </CardHeader>
 
@@ -512,27 +567,26 @@ export function StrategyLabManagement() {
                 sub={`전체 평균 ${strategy2Insights.meanSumAll}`}
               />
               <StatMiniBox
-                label="전회차 이월 확률(120회)"
+                label="전회차 겹침 빈도(120회)"
                 value={`${strategy2Insights.prev1CarryoverRate120Pct}%`}
-                sub={`평균 ${strategy2Insights.avgPrev1Carryover120}개 이월`}
+                sub="이론치 59.9% (집합 크기 효과)"
               />
               <StatMiniBox
-                label="최근 10회차 회귀(120회)"
+                label="10회차 겹침 평균(120회)"
                 value={`${strategy2Insights.avgLast10Carryover120}개`}
-                sub="6개 중 4~5개 차지"
+                sub="이론치 4.53개 (단일확률 불변)"
               />
               <StatMiniBox
                 label="5구간 2개 이하 비율"
                 value={`${strategy2Insights.sectionCap2Rate120Pct}%`}
-                sub="3개 이상 과밀은 5.8%뿐"
+                sub="조합 공간의 93.5% 차지"
               />
             </div>
 
             <div className="space-y-3 rounded-xl border bg-muted/20 p-4">
               <div>
                 <p className="text-xs font-semibold text-muted-foreground">
-                  🔥 비생일 고번호(32~45번) 최강 모멘텀 TOP 8 (전체 + 최근
-                  120회·30회 가중)
+                  📊 32~45번 구간 다빈도 현황 TOP 8 (동적 z-점수 반영 참고치)
                 </p>
                 <div className="mt-2 flex flex-wrap gap-2">
                   {strategy2Insights.hotHigh32Top.map((p) => (
@@ -542,7 +596,7 @@ export function StrategyLabManagement() {
                     >
                       <LottoBall num={p.num} size="sm" />
                       <span className="font-medium">
-                        전체 {p.freqAll} · 120회 {p.freq120} · 30회 {p.freq30}
+                        z={p.zScoreAll} · 120회 {p.freq120} · 30회 {p.freq30}
                       </span>
                     </div>
                   ))}
@@ -551,7 +605,7 @@ export function StrategyLabManagement() {
 
               <div className="border-t pt-3">
                 <p className="text-xs font-semibold text-muted-foreground">
-                  ⚡ 최근 30회차 단기 급상승 핫볼 TOP 8
+                  ⚡ 최근 30회차 단기 다빈도 TOP 8 (사후 분포)
                 </p>
                 <div className="mt-2 flex flex-wrap gap-2">
                   {strategy2Insights.hot30Top.map((p) => (
@@ -570,8 +624,8 @@ export function StrategyLabManagement() {
 
               <div className="border-t pt-3">
                 <p className="text-xs font-semibold text-muted-foreground">
-                  ❄️ 장기 미출현(Overdue) 평균회귀 대기 번호 TOP 8 (제
-                  {baseDraw.drawNo}회 기준)
+                  ❄️ 장기 미출현(≥12주) 번호 현황 TOP 8 (차기 출현율 13.33%
+                  동일)
                 </p>
                 <div className="mt-2 flex flex-wrap gap-2">
                   {strategy2Insights.overdueTop.slice(0, 8).map((p) => (
@@ -584,7 +638,7 @@ export function StrategyLabManagement() {
                         {p.missCount}주 미출현
                       </span>
                       <span className="text-muted-foreground">
-                        (전체 {p.freqAll})
+                        (z={p.zScoreAll})
                       </span>
                     </div>
                   ))}
@@ -595,39 +649,39 @@ export function StrategyLabManagement() {
         </Card>
       </div>
 
-      {/* 4. 통합 황금 설계 5대 원칙 요약 */}
+      {/* 4. 수리적으로 교정된 5대 설계 원칙 요약 */}
       <Card className="bg-muted/15">
         <CardHeader className="pb-3">
           <CardTitle className="flex items-center gap-2 text-base">
             <TrendingUp className="h-4 w-4 text-primary" />
-            결론: 매주 번호 선정 시 지켜야 할 하이브리드 5대 설계 원칙
+            수리·게임이론 검증 기반 5대 포트폴리오 설계 원칙
           </CardTitle>
         </CardHeader>
         <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
           <PrincipleBox
-            step="원칙 1 · 고번호 비중"
-            title="32~45번 4~5개 배치"
-            desc="1~12번(월·일 생일)은 배제하고 13~31번에서 1~2개만 섞어 합계 192~224를 유지합니다."
+            step="원칙 1 · 양극단 과밀 회피"
+            title="32~45번 2~4개 & 1~12번 억제"
+            desc="생일 밀집(1~12번)과 역발상 하단 쏠림(32~45번 5~6개)을 동시에 피해 합계 148~208을 유지합니다."
           />
           <PrincipleBox
-            step="원칙 2 · OMR 비대칭"
+            step="원칙 2 · OMR 직선 차단"
             title="동일 행·열 최대 2개"
-            desc="OMR 7×7 마킹용지에서 가로 한 줄이나 세로 한 줄에 3개 이상 나란히 찍히지 않게 분산합니다."
+            desc="OMR 7×7 마킹용지에서 가로·세로 직선이나 대칭 마킹으로 인한 수동 중복 당첨을 차단합니다."
           />
           <PrincipleBox
-            step="원칙 3 · 확률밀도 구조"
-            title="AC 7~9 & 5구간 최대 2개"
-            desc="41~45 등 단일 5단위 구간에 3개 몰림(5.8% 희귀)을 피하고 연번 1~2쌍(3연번 금지)을 포함합니다."
+            step="원칙 3 · 비결정론 추출"
+            title="독립 난수 시드 사용"
+            desc="동일 추천 번호를 4명 이상이 복사 구매하면 세후 기댓값 우위가 소멸하므로 매회 독립 추출합니다."
           />
           <PrincipleBox
-            step="원칙 4 · 회귀(이월) 법칙"
-            title="전회차 1개 + 10회차 4개"
-            desc="매주 65% 확률로 나오는 직전 회차 번호를 1개 넣고, 최근 10주 내 번호를 총 3~5개로 맞춥니다."
+            step="원칙 4 · 포트폴리오 직교화"
+            title="게임 간 중복 최대 2개"
+            desc="5게임이 같은 번호를 중복 추종하지 않도록 쌍별 교집합을 2개 이하로 제한해 22~28개 번호를 커버합니다."
           />
           <PrincipleBox
-            step="원칙 5 · 핫·콜드 조화"
-            title="강세 핫볼 + 미출현 반등"
-            desc="전체·최근 다빈도 번호(34, 38, 27, 42 등)와 10주 이상 장기 미출현 번호를 4:2로 결합합니다."
+            step="원칙 5 · 산술 비대칭성"
+            title="AC ≥ 7 & 3연번·동끝수 억제"
+            desc="등차수열(AC<7), 3연번, 동일 끝수 3개 이상 등 인간이 선호하는 규칙적 배열을 배제합니다."
           />
         </CardContent>
       </Card>
@@ -636,12 +690,11 @@ export function StrategyLabManagement() {
       <Card>
         <CardHeader>
           <CardTitle className="text-lg">
-            참고 문서 고정 조합 (조합 A ~ E) 실시간 적합도 진단
+            참고 문서 고정 조합 (조합 A ~ E) 비선호·분산 적합도 비교
           </CardTitle>
           <CardDescription>
-            제시된 비선호 조합 A~E가 현재 제{baseDraw.drawNo}회차 시점의 회귀
-            흐름 및 OMR 기하학·구간 분산 기준에서 몇 점을 받는지 비교합니다.
-            (카드를 클릭하면 OMR 마킹 배치도를 볼 수 있습니다.)
+            고정 조합 A~E는 공개된 정적 번호이므로 다수 인원이 복사 구매할 경우
+            기댓값이 급락합니다. 구조 점수와 OMR 배치 비교용으로만 참고하십시오.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
@@ -658,17 +711,16 @@ export function StrategyLabManagement() {
         </CardContent>
       </Card>
 
-      {/* 6. 번호별 실시간 상태 매트릭스 (수동 커스텀 조합용) */}
+      {/* 6. 번호별 실시간 상태 매트릭스 */}
       <Card>
         <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <CardTitle className="text-lg">
-              번호별 실시간 추세·회귀·미출현 치트시트 (제{baseDraw.drawNo}회
-              기준)
+              번호별 동적 z-점수 및 분포 상태표 (제{baseDraw.drawNo}회 기준)
             </CardTitle>
             <CardDescription>
-              직접 번호를 교체하거나 반자동 고정수를 고를 때 활용하는 번호별
-              상세 지표입니다.
+              수동 커스텀 조합 구성 시 생일 구간 여부와 누적 표준화
+              편차(z-score)를 확인하는 참고표입니다.
             </CardDescription>
           </div>
           <div className="flex flex-wrap gap-1.5">
@@ -677,7 +729,7 @@ export function StrategyLabManagement() {
               variant={numberFilter === "high32" ? "default" : "outline"}
               onClick={() => setNumberFilter("high32")}
             >
-              32~45번 (비선호 핵심)
+              32~45번 (비생일 구간)
             </Button>
             <Button
               size="sm"
@@ -691,7 +743,7 @@ export function StrategyLabManagement() {
               variant={numberFilter === "hot" ? "default" : "outline"}
               onClick={() => setNumberFilter("hot")}
             >
-              강세 핫볼
+              다빈도 편차 (Hot z)
             </Button>
             <Button
               size="sm"
@@ -709,11 +761,11 @@ export function StrategyLabManagement() {
                 <TableHead>번호</TableHead>
                 <TableHead>구간 분류</TableHead>
                 <TableHead>현재 미출현</TableHead>
-                <TableHead>전체 출현</TableHead>
+                <TableHead>전체 출현 (z)</TableHead>
                 <TableHead>최근 120회</TableHead>
                 <TableHead>최근 30회</TableHead>
-                <TableHead>최근 회귀 상태</TableHead>
-                <TableHead>전략 태그</TableHead>
+                <TableHead>최근 출현 시점</TableHead>
+                <TableHead>분포 태그</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -801,17 +853,17 @@ export function StrategyLabManagement() {
                       <StatMiniBox
                         label="번호 총합"
                         value={String(selectedSet.sum)}
-                        sub="목표 192~224"
+                        sub="권장 148~208"
                       />
                       <StatMiniBox
                         label="AC 복잡도"
                         value={String(selectedSet.ac)}
-                        sub="목표 7~10"
+                        sub="권장 7~10"
                       />
                       <StatMiniBox
                         label="32~45 고번호"
                         value={`${selectedSet.high32Count}개`}
-                        sub="목표 4~5개"
+                        sub="권장 2~4개"
                       />
                       <StatMiniBox
                         label="연번 / 홀짝"
@@ -826,16 +878,16 @@ export function StrategyLabManagement() {
                       <StatMiniBox
                         label="과거 당첨 이력"
                         value={`4등 ${selectedSet.historicalMatches.rank4}회`}
-                        sub={`1등 ${selectedSet.historicalMatches.rank1} · 3등 ${selectedSet.historicalMatches.rank3} · 5등 ${selectedSet.historicalMatches.rank5}`}
+                        sub={`1등 ${selectedSet.historicalMatches.rank1} · 2등 ${selectedSet.historicalMatches.rank2} · 3등 ${selectedSet.historicalMatches.rank3} · 5등 ${selectedSet.historicalMatches.rank5}`}
                       />
                     </div>
 
                     <div className="rounded-lg border bg-card p-3 text-xs space-y-1.5">
                       <p className="font-semibold text-foreground">
-                        회귀(이월) 및 선정 근거
+                        비선호 설계 및 구조 분산 진단
                       </p>
                       <p className="text-muted-foreground">
-                        • 전회차 이월({selectedSet.regressionPrev1.length}개):{" "}
+                        • 전회차 겹침({selectedSet.regressionPrev1.length}개):{" "}
                         {selectedSet.regressionPrev1.join(", ") || "없음"} |
                         최근 3회차(
                         {selectedSet.regressionLast3.length}개):{" "}
@@ -899,7 +951,7 @@ function StrategySetCard({
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-2">
             <Badge
-              variant={set.totalScore >= 90 ? "default" : "secondary"}
+              variant={set.totalScore >= 88 ? "default" : "secondary"}
               className="font-semibold"
             >
               {set.badge}
@@ -951,7 +1003,7 @@ function StrategySetCard({
         <div className="flex items-center justify-between gap-3 border-t pt-3 lg:border-t-0 lg:pt-0">
           <div className="text-right">
             <div className="text-xs text-muted-foreground">
-              비선호 {set.strategy1Score}/50 · 추세 {set.strategy2Score}/50
+              비선호 {set.strategy1Score}/50 · 분산 {set.strategy2Score}/50
             </div>
             <div className="text-lg font-extrabold text-primary">
               종합 {set.totalScore}점
@@ -990,7 +1042,7 @@ function StrategySetCard({
       {!compact && (
         <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 border-t pt-2.5 text-xs text-muted-foreground">
           <span>
-            <strong>{baseDrawNo}회 기준 회귀:</strong> 전회차(
+            <strong>{baseDrawNo}회 분포 참고:</strong> 전회차(
             {set.regressionPrev1.join(", ") || "없음"}) · 3회차(
             {set.regressionLast3.join(", ") || "없음"}) · 10회차(
             {set.regressionLast10.length}개)
@@ -1053,7 +1105,10 @@ function NumberProfileRow({ profile }: { profile: NumberProfile }) {
             : `${profile.missCount}주 미출현`}
         </span>
       </TableCell>
-      <TableCell className="text-xs">{profile.freqAll}회</TableCell>
+      <TableCell className="text-xs">
+        {profile.freqAll}회{" "}
+        <span className="text-muted-foreground">(z={profile.zScoreAll})</span>
+      </TableCell>
       <TableCell className="text-xs">{profile.freq120}회</TableCell>
       <TableCell className="text-xs font-semibold">
         {profile.freq30}회
@@ -1072,11 +1127,11 @@ function NumberProfileRow({ profile }: { profile: NumberProfile }) {
       <TableCell>
         <div className="flex flex-wrap gap-1">
           {profile.inPrev1 && (
-            <Badge className="bg-rose-600 text-[10px]">이월후보</Badge>
+            <Badge className="bg-rose-600 text-[10px]">전회출현</Badge>
           )}
           {profile.isHot30 && (
             <Badge variant="secondary" className="text-[10px]">
-              30회 급상승
+              30회 다빈도
             </Badge>
           )}
           {profile.isHot120 && (
@@ -1084,12 +1139,17 @@ function NumberProfileRow({ profile }: { profile: NumberProfile }) {
               120회 다빈도
             </Badge>
           )}
+          {profile.isHotAll && (
+            <Badge variant="outline" className="text-[10px]">
+              누적 z≥1.28
+            </Badge>
+          )}
           {profile.isOverdue && (
             <Badge
               variant="outline"
               className="border-blue-400 text-[10px] text-blue-600"
             >
-              장기미출 반등
+              12주+ 미출현
             </Badge>
           )}
         </div>
