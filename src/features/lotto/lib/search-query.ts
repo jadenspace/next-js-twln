@@ -8,6 +8,8 @@
 
 export const MAX_RANGE_SIZE = 300;
 export const MAX_SEARCH_NUMBERS = 6;
+/** PostgreSQL INT4 상한 (초과 시 DB 500 대신 400으로 거부) */
+export const MAX_PG_INT4 = 2_147_483_647;
 /**
  * 회차 범위는 MAX_RANGE_SIZE 로 막지만, 날짜 범위나 번호 검색처럼 결과 수를
  * 미리 알 수 없는 조건은 이 상한에서 잘라 내고 truncated 로 알린다.
@@ -50,7 +52,12 @@ function parsePositiveInt(raw: string | null, label: string): Field<number> {
   if (raw === null || raw === "") return fieldOk(undefined);
   if (!/^\d+$/.test(raw)) return fieldFail(`${label}는 정수여야 합니다.`);
   const value = Number(raw);
-  if (value < 1) return fieldFail(`${label}는 1 이상이어야 합니다.`);
+  if (!Number.isSafeInteger(value) || value < 1) {
+    return fieldFail(`${label}는 1 이상이어야 합니다.`);
+  }
+  if (value > MAX_PG_INT4) {
+    return fieldFail(`${label}는 허용 범위를 초과했습니다.`);
+  }
   return fieldOk(value);
 }
 

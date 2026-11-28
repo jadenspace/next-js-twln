@@ -12,10 +12,13 @@ import {
 import { Label } from "@/shared/ui/label";
 import { Input } from "@/shared/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/shared/ui/radio-group";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { Loader2, Calculator, X } from "lucide-react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Bookmark, FolderOpen, Loader2, Calculator, X } from "lucide-react";
 import { toast } from "sonner";
-import { lottoApi } from "@/features/lotto/api/lotto-api";
+import { useAuth } from "@/features/auth/hooks/use-auth";
+import { useLatestDrawNo } from "@/features/lotto/hooks/use-lotto-query";
+import { useSavedNumbers } from "@/features/lotto/hooks/use-saved-numbers";
+import { LotteryBall } from "@/shared/ui/lottery-ball";
 import { PageHeader } from "@/shared/ui/page-header";
 import { ServiceUnavailableNotice } from "@/shared/components/service-unavailable-notice";
 import {
@@ -25,24 +28,30 @@ import {
 import { cn } from "@/shared/lib/utils";
 import { getLottoBallColor } from "@/features/lotto/lib/lotto-colors";
 import { formatWon } from "@/features/lotto/lib/format-won";
+import { MAX_PG_INT4 } from "@/features/lotto/lib/search-query";
 import type { SimulationResult } from "@/features/lotto/services/winning-simulator";
 
 const RANKS = [1, 2, 3, 4, 5] as const;
 
 export default function SimulationPage() {
+  const queryClient = useQueryClient();
+  const { isAuthenticated } = useAuth();
   const [selectedNumbers, setSelectedNumbers] = useState<number[]>([]);
   const [result, setResult] = useState<SimulationResult | null>(null);
   const [serviceUnavailable, setServiceUnavailable] = useState(false);
   const [rangeType, setRangeType] = useState<"all" | "custom">("all");
   const [startDraw, setStartDraw] = useState<string>("");
   const [endDraw, setEndDraw] = useState<string>("");
+  const [showSavedPicker, setShowSavedPicker] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const didInitCustomRangeRef = useRef(false);
 
-  const { data: latestDrawNo } = useQuery({
-    queryKey: ["lotto", "latest-draw-no"],
-    queryFn: () => lottoApi.getLatestDrawNo(),
-    staleTime: 60 * 60 * 1000,
-  });
+  const { data: latestDrawNo } = useLatestDrawNo();
+  const {
+    data: savedNumbers,
+    isLoading: isSavedLoading,
+    isError: isSavedError,
+  } = useSavedNumbers(isAuthenticated && showSavedPicker);
 
   useEffect(() => {
     if (
@@ -74,6 +83,52 @@ export default function SimulationPage() {
     setSelectedNumbers([]);
   }, []);
 
+  const handleSaveNumbers = useCallback(async () => {
+    if (selectedNumbers.length !== 6) {
+      toast.error("6개 번호를 모두 선택한 뒤 저장해 주세요.");
+      return;
+    }
+    if (!isAuthenticated) {
+      toast.error("로그인 후 번호를 저장할 수 있습니다.");
+      return;
+    }
+
+    setIsSaving(true);
+    try {
+      const sorted = [...selectedNumbers].sort((a, b) => a - b);
+      const res = await fetch("/api/lotto/saved-numbers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          numbers: sorted,
+          source: "simulation",
+        }),
+      });
+      if (res.status === 401 || res.status === 403) {
+        toast.error("로그인이 필요합니다.");
+        return;
+      }
+      if (!res.ok) {
+        const errBody = (await res.json().catch(() => ({}))) as {
+          error?: string;
+        };
+        throw new Error(errBody.error || "번호 저장에 실패했습니다.");
+      }
+      await queryClient.invalidateQueries({
+        queryKey: ["lotto", "saved-numbers"],
+      });
+      toast.success("마이페이지에 번호를 저장했습니다.", {
+        description: sorted.join(", "),
+      });
+    } catch (err: unknown) {
+      toast.error(
+        err instanceof Error ? err.message : "번호 저장에 실패했습니다.",
+      );
+    } finally {
+      setIsSaving(false);
+    }
+  }, [selectedNumbers, isAuthenticated, queryClient]);
+
   const mutation = useMutation({
     mutationFn: async (): Promise<{ data: SimulationResult }> => {
       if (selectedNumbers.length !== 6) {
@@ -88,6 +143,9 @@ export default function SimulationPage() {
         if (start !== undefined && end !== undefined) {
           if (start < 1 || end < 1) {
             throw new Error("회차는 1 이상이어야 합니다.");
+          }
+          if (start > MAX_PG_INT4 || end > MAX_PG_INT4) {
+            throw new Error("회차 입력 값이 허용 범위를 초과했습니다.");
           }
           if (start > end) {
             throw new Error("시작 회차는 종료 회차보다 작거나 같아야 합니다.");
@@ -189,29 +247,62 @@ export default function SimulationPage() {
           </div>
 
           <div className="mt-8 mb-4">
-            <div className="flex items-center justify-between mb-2 h-7">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2 min-h-7">
               <span className="text-sm font-medium text-muted-foreground">
                 선택된 번호 ({selectedNumbers.length}/6)
               </span>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={handleClearAll}
-                className={cn(
-                  "h-7 text-xs text-muted-foreground hover:text-foreground transition-opacity",
-                  selectedNumbers.length === 0
-                    ? "opacity-0 pointer-events-none"
-                    : "opacity-100",
+              <div className="flex flex-wrap items-center gap-1.5">
+                {isAuthenticated && (
+                  <>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setShowSavedPicker((v) => !v)}
+                      className="h-7 text-xs gap-1"
+                    >
+                      <FolderOpen className="w-3.5 h-3.5" />
+                      {showSavedPicker
+                        ? "저장 목록 닫기"
+                        : "저장한 번호 불러오기"}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={handleSaveNumbers}
+                      disabled={selectedNumbers.length !== 6 || isSaving}
+                      className="h-7 text-xs gap-1"
+                    >
+                      {isSaving ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Bookmark className="w-3.5 h-3.5" />
+                      )}
+                      번호 저장
+                    </Button>
+                  </>
                 )}
-              >
-                <X className="w-3 h-3 mr-1" />
-                전체 해제
-              </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={handleClearAll}
+                  className={cn(
+                    "h-7 text-xs text-muted-foreground hover:text-foreground transition-opacity",
+                    selectedNumbers.length === 0
+                      ? "opacity-0 pointer-events-none"
+                      : "opacity-100",
+                  )}
+                >
+                  <X className="w-3 h-3 mr-1" />
+                  전체 해제
+                </Button>
+              </div>
             </div>
             <div className="flex gap-2 min-h-[64px] p-3 bg-muted/30 rounded-lg items-center">
               {selectedNumbers.length === 0 ? (
                 <span className="text-sm text-muted-foreground w-full text-center py-2">
-                  위에서 번호를 선택해주세요
+                  위에서 번호를 선택하거나 저장한 번호를 불러와주세요
                 </span>
               ) : (
                 <div className="flex flex-wrap gap-2">
@@ -229,6 +320,56 @@ export default function SimulationPage() {
                 </div>
               )}
             </div>
+
+            {isAuthenticated && showSavedPicker && (
+              <div className="mt-3 rounded-lg border bg-background p-3 space-y-2">
+                <p className="text-xs font-medium text-muted-foreground">
+                  저장된 번호에서 선택
+                </p>
+                {isSavedLoading ? (
+                  <div className="py-4 flex justify-center">
+                    <Loader2 className="w-4 h-4 animate-spin text-primary" />
+                  </div>
+                ) : isSavedError ? (
+                  <p className="text-xs text-destructive">
+                    저장된 번호를 불러오지 못했습니다.
+                  </p>
+                ) : !savedNumbers || savedNumbers.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">
+                    저장된 번호가 없습니다. 번호를 선택한 뒤 &ldquo;번호
+                    저장&rdquo;을 눌러 보관해 보세요.
+                  </p>
+                ) : (
+                  <ul className="grid gap-2 max-h-48 overflow-y-auto pr-1">
+                    {savedNumbers.map((item) => (
+                      <li key={item.id}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedNumbers(
+                              [...item.numbers].sort((a, b) => a - b),
+                            );
+                            setShowSavedPicker(false);
+                          }}
+                          className="w-full flex flex-wrap items-center justify-between gap-2 rounded-md border px-2.5 py-2 hover:bg-muted transition-colors"
+                        >
+                          <span className="flex flex-wrap gap-1">
+                            {item.numbers.map((n) => (
+                              <LotteryBall key={n} number={n} size="sm" />
+                            ))}
+                          </span>
+                          <span className="text-[11px] text-muted-foreground shrink-0">
+                            {item.source === "simulation"
+                              ? "시뮬레이션"
+                              : "패턴 생성기"}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="mt-6 md:mt-8 space-y-3 md:space-y-4">

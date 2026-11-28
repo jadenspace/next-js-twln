@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildNumberOrFilter,
   isDefaultSearch,
+  MAX_PG_INT4,
   MAX_RANGE_SIZE,
   parseLottoSearchParams,
 } from "./search-query";
@@ -38,6 +39,12 @@ describe("parseLottoSearchParams", () => {
     expect(parse("drwNoStart=abc").ok).toBe(false);
     expect(parse("drwNoEnd=1.5").ok).toBe(false);
     expect(parse("drwNoStart=0").ok).toBe(false);
+  });
+
+  it("PostgreSQL INT4 상한을 초과하는 회차는 400 오류로 거부한다", () => {
+    expect(parse(`drwNoStart=${MAX_PG_INT4}`).ok).toBe(true);
+    expect(parse(`drwNoStart=${MAX_PG_INT4 + 1}`).ok).toBe(false);
+    expect(parse("drwNoEnd=999999999999999999").ok).toBe(false);
   });
 
   it("회차 범위가 상한을 넘으면 거부한다", () => {

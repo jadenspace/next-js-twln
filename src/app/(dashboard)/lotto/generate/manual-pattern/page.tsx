@@ -1,9 +1,8 @@
 "use client";
 
 import { useState, useCallback, useMemo, useEffect } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/features/auth/hooks/use-auth";
-import Link from "next/link";
-import { Lock } from "lucide-react";
 import { ServiceUnavailableNotice } from "@/shared/components/service-unavailable-notice";
 import { Button } from "@/shared/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card";
@@ -20,6 +19,7 @@ import {
 import {
   RotateCcw,
   Sparkles,
+  ChevronLeft,
   ChevronRight,
   ChevronDown,
   Copy,
@@ -28,7 +28,6 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/shared/lib/utils";
-import { useRouter } from "next/navigation";
 import { getLottoBallColor } from "@/features/lotto/lib/lotto-colors";
 import {
   StepIndicator,
@@ -37,10 +36,7 @@ import {
   SimpleRepeatFilter,
 } from "@/features/lotto/components/pattern-analysis";
 import { PatternConstraintCalculator } from "@/features/lotto/services/pattern-constraint-calculator";
-import {
-  TOTAL_COMBINATIONS,
-  UNFILTERED_FILTER_STATE,
-} from "@/features/lotto/types/pattern-filter.types";
+import { TOTAL_COMBINATIONS } from "@/features/lotto/types/pattern-filter.types";
 import type {
   PatternAnalysisStep,
   PatternAnalysisStepData,
@@ -79,6 +75,7 @@ export default function ManualPatternAnalysisPage() {
     authStatus,
     refreshAuth,
   } = useAuth();
+  const queryClient = useQueryClient();
   const { userPoints, refreshPoints } = usePoints();
 
   const [recommendations, setRecommendations] = useState<{
@@ -266,6 +263,7 @@ export default function ManualPatternAnalysisPage() {
   useEffect(() => {
     if (!stepData.step1.completed) {
       setStep2CombinationCount(null);
+      setIsCalculating(false);
       return;
     }
 
@@ -309,8 +307,9 @@ export default function ManualPatternAnalysisPage() {
     const isDefault =
       sumIsDefault && acIsDefault && oddEvenIsDefault && highLowIsDefault;
 
-    // 기본값이면 Step 1과 동일 (즉시 반환)
+    // 기본값이면 Step 1과 동일 (즉시 반환 및 로딩 해제)
     if (isDefault) {
+      setIsCalculating(false);
       setStep2CombinationCount({
         total: step1CombinationCount,
         percentage: (step1CombinationCount / TOTAL_COMBINATIONS) * 100,
@@ -389,33 +388,37 @@ export default function ManualPatternAnalysisPage() {
   } | null>(null);
   const [isCalculatingStep3, setIsCalculatingStep3] = useState(false);
 
-  // Step 3 조합 수 계산 (서버사이드 API 호출 - 디바운스 + 이전 요청 취소)
+  const isStep3Default =
+    stepData.step3.consecutivePattern === "any" &&
+    stepData.step3.sameEndDigit === 0 &&
+    stepData.step3.sameSection === 0;
+
+  // Step 3 기본값 동기화 (Step 2 결과 그대로 반영, 불필요한 API 재호출 방지)
   useEffect(() => {
     if (!stepData.step2.completed) {
       setStep3CombinationCount(null);
+      setIsCalculatingStep3(false);
       return;
     }
 
-    // Step 3 기본값인지 확인
-    const isStep3Default =
-      stepData.step3.consecutivePattern === "any" &&
-      stepData.step3.sameEndDigit === 0 &&
-      stepData.step3.sameSection === 0;
-
-    // 기본값이면 Step 2와 동일
     if (isStep3Default) {
+      setIsCalculatingStep3(false);
       if (step2CombinationCount) {
         setStep3CombinationCount({
           total: step2CombinationCount.total,
           percentage: step2CombinationCount.percentage,
         });
       }
+    }
+  }, [stepData.step2.completed, isStep3Default, step2CombinationCount]);
+
+  // Step 3 커스텀 필터 계산 (step2CombinationCount 변화에 재발화하지 않도록 분리)
+  useEffect(() => {
+    if (!stepData.step2.completed || isStep3Default) {
       return;
     }
 
-    // 필터가 적용된 경우: 디바운스 후 서버사이드 API 호출
     setIsCalculatingStep3(true);
-
     const abortController = new AbortController();
 
     const debounceTimer = setTimeout(async () => {
@@ -451,6 +454,7 @@ export default function ManualPatternAnalysisPage() {
           return;
         }
         console.error("Failed to calculate Step 3:", error);
+        toast.error("Step 3 조합 수 계산에 실패했습니다.");
       } finally {
         if (!abortController.signal.aborted) {
           setIsCalculatingStep3(false);
@@ -464,6 +468,7 @@ export default function ManualPatternAnalysisPage() {
     };
   }, [
     stepData.step2.completed,
+    isStep3Default,
     stepData.step1.fixedNumbers,
     stepData.step1.excludedNumbers,
     stepData.step2.sumRange,
@@ -473,7 +478,6 @@ export default function ManualPatternAnalysisPage() {
     stepData.step3.consecutivePattern,
     stepData.step3.sameEndDigit,
     stepData.step3.sameSection,
-    step2CombinationCount,
   ]);
 
   // 초기화
@@ -481,10 +485,41 @@ export default function ManualPatternAnalysisPage() {
     setCurrentStep(1);
     setStepData(INITIAL_STEP_DATA);
     setCompletedSteps(new Set());
+    setStep2CombinationCount(null);
+    setStep3CombinationCount(null);
+    setIsCalculating(false);
+    setIsCalculatingStep3(false);
     setResults([]);
+    setExpandedResults(new Set());
+    setAutoSaveWarning(null);
     setAiDecisions(null);
-    // 페이지 상단으로 스크롤
     window.scrollTo({ top: 0, behavior: "smooth" });
+  }, []);
+
+  // 이전 단계 이동
+  const handleBackToStep1 = useCallback(() => {
+    setCurrentStep(1);
+    setResults([]);
+    setAutoSaveWarning(null);
+    setStepData((prev) => ({
+      ...prev,
+      step1: { ...prev.step1, completed: false },
+      step2: { ...prev.step2, completed: false },
+      step3: { ...prev.step3, completed: false },
+    }));
+    setCompletedSteps(new Set());
+  }, []);
+
+  const handleBackToStep2 = useCallback(() => {
+    setCurrentStep(2);
+    setResults([]);
+    setAutoSaveWarning(null);
+    setStepData((prev) => ({
+      ...prev,
+      step2: { ...prev.step2, completed: false },
+      step3: { ...prev.step3, completed: false },
+    }));
+    setCompletedSteps(new Set([1]));
   }, []);
 
   // Jev AI 자연어 프리셋 적용
@@ -502,12 +537,27 @@ export default function ManualPatternAnalysisPage() {
 
       setIsApplyingAiPreset(true);
       try {
+        // 추천 그룹 로딩 완료 전에 클릭해도 빈 groups: [] 가 전송되지 않도록 보강
+        let groupsToSend = recommendations?.groups ?? [];
+        if (groupsToSend.length === 0) {
+          const recRes = await fetch("/api/lotto/recommendations").catch(
+            () => null,
+          );
+          if (recRes?.ok) {
+            const recData = await recRes.json().catch(() => null);
+            if (recData?.groups) {
+              setRecommendations(recData);
+              groupsToSend = recData.groups;
+            }
+          }
+        }
+
         const res = await fetch("/api/lotto/ai-preset", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             prompt: targetPrompt,
-            groups: recommendations?.groups ?? [],
+            groups: groupsToSend,
           }),
         });
 
@@ -518,6 +568,7 @@ export default function ManualPatternAnalysisPage() {
         }
 
         setResults([]);
+        setAutoSaveWarning(null);
         setStepData(payload.stepData);
         setCompletedSteps(new Set([1, 2]));
         setCurrentStep(3);
@@ -753,6 +804,10 @@ export default function ManualPatternAnalysisPage() {
               toast.warning(
                 `자동 저장에 실패했습니다 (${reason}). 화면의 번호를 직접 복사해 보관해주세요.`,
               );
+            } else {
+              void queryClient.invalidateQueries({
+                queryKey: ["lotto", "saved-numbers"],
+              });
             }
           } catch (saveError) {
             console.error("마이페이지 자동 저장 실패:", saveError);
@@ -762,15 +817,19 @@ export default function ManualPatternAnalysisPage() {
             );
           }
         }
-      } catch (error: any) {
+      } catch (error: unknown) {
         console.error("Generation error:", error);
-        toast.error(error.message || "번호 생성 중 오류가 발생했습니다.");
+        const message =
+          error instanceof Error && error.message
+            ? error.message
+            : "번호 생성 중 오류가 발생했습니다.";
+        toast.error(message);
       } finally {
         setIsGenerating(false);
         setGeneratingCount(null);
       }
     },
-    [stepData, userPoints, refreshPoints],
+    [stepData, userPoints, refreshPoints, queryClient],
   );
 
   // 번호 복사
@@ -813,7 +872,7 @@ export default function ManualPatternAnalysisPage() {
           variant="outline"
           size="sm"
           onClick={handleReset}
-          className="hidden md:flex"
+          className="self-start sm:self-auto"
         >
           <RotateCcw className="w-4 h-4 mr-2" />
           초기화
@@ -1106,13 +1165,17 @@ export default function ManualPatternAnalysisPage() {
           {/* Step 2 완료 버튼 */}
           {currentStep === 2 && (
             <div className="flex flex-col items-end gap-2">
-              {!canProceedStep2 && step2CombinationCount && (
+              {!canProceedStep2 && step2CombinationCount && !isCalculating && (
                 <p className="text-xs text-destructive">
                   최소 5가지 조합이 필요합니다 (현재:{" "}
                   {step2CombinationCount.total}가지)
                 </p>
               )}
-              <div className="flex items-center justify-end w-full">
+              <div className="flex items-center justify-between w-full gap-2">
+                <Button variant="outline" onClick={handleBackToStep1}>
+                  <ChevronLeft className="w-4 h-4 mr-2" />
+                  이전 단계
+                </Button>
                 <Button
                   onClick={handleStep2Complete}
                   disabled={!canProceedStep2 || isCalculating}
@@ -1225,7 +1288,7 @@ export default function ManualPatternAnalysisPage() {
           {/* 번호 생성 버튼 */}
           {currentStep === 3 && results.length === 0 && (
             <div className="flex flex-col items-center gap-3">
-              {!canGenerate && step3CombinationCount && (
+              {!canGenerate && step3CombinationCount && !isCalculatingStep3 && (
                 <p className="text-xs text-destructive">
                   최소 5가지 조합이 필요합니다 (현재:{" "}
                   {step3CombinationCount.total}가지)
@@ -1233,9 +1296,19 @@ export default function ManualPatternAnalysisPage() {
               )}
               <div className="flex flex-col sm:flex-row justify-center gap-3 w-full sm:w-auto">
                 <Button
+                  variant="outline"
+                  size="lg"
+                  onClick={handleBackToStep2}
+                  disabled={isGenerating}
+                  className="w-full sm:w-auto h-auto py-2"
+                >
+                  <ChevronLeft className="w-4 h-4 mr-2" />
+                  이전 단계
+                </Button>
+                <Button
                   size="lg"
                   onClick={() => openConfirmDialog(5)}
-                  disabled={isGenerating || !canGenerate}
+                  disabled={isGenerating || isCalculatingStep3 || !canGenerate}
                   className="min-w-[140px] w-full sm:w-auto h-auto py-2 relative"
                 >
                   <div
@@ -1263,7 +1336,9 @@ export default function ManualPatternAnalysisPage() {
                 <Button
                   size="lg"
                   onClick={() => openConfirmDialog(10)}
-                  disabled={isGenerating || !canGenerate10Games}
+                  disabled={
+                    isGenerating || isCalculatingStep3 || !canGenerate10Games
+                  }
                   className="min-w-[140px] w-full sm:w-auto h-auto py-2 relative"
                 >
                   <div

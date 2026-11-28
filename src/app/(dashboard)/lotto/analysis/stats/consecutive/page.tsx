@@ -1,14 +1,15 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { BasicStats } from "@/features/lotto/types";
-import { lottoApi } from "@/features/lotto/api/lotto-api";
-import { useLottoNumberStats } from "@/features/lotto/hooks/use-lotto-query";
+import {
+  useLatestDrawNo,
+  useLottoNumberStats,
+} from "@/features/lotto/hooks/use-lotto-query";
 import {
   StatsFilter,
   FilterValues,
 } from "@/features/lotto/components/stats-filter";
+import { StatsErrorNotice } from "@/features/lotto/components/stats-error-notice";
 import {
   Card,
   CardContent,
@@ -17,7 +18,6 @@ import {
   CardDescription,
 } from "@/shared/ui/card";
 import { Binary, Layers } from "lucide-react";
-import { cn } from "@/shared/lib/utils";
 import { LotteryBall } from "@/shared/ui/lottery-ball";
 import { PageHeader } from "@/shared/ui/page-header";
 import { EmptyStateCard } from "@/shared/ui/empty-state-card";
@@ -26,10 +26,11 @@ import { ServiceUnavailableNotice } from "@/shared/components/service-unavailabl
 export default function ConsecutiveStatsPage() {
   const [filters, setFilters] = useState<FilterValues | null>(null);
 
-  const { data: latestDrawNo } = useQuery({
-    queryKey: ["lotto", "latest-draw-no"],
-    queryFn: () => lottoApi.getLatestDrawNo(),
-  });
+  const {
+    data: latestDrawNo,
+    isError: isLatestError,
+    refetch: refetchLatest,
+  } = useLatestDrawNo();
 
   useEffect(() => {
     if (latestDrawNo && !filters) {
@@ -46,6 +47,7 @@ export default function ConsecutiveStatsPage() {
     data: statsData,
     isLoading,
     isError,
+    error,
     refetch,
   } = useLottoNumberStats(filters || undefined);
   const stats = statsData?.data || null;
@@ -63,11 +65,15 @@ export default function ConsecutiveStatsPage() {
         description="역대 당첨 번호에 연속된 숫자가 얼마나 자주 포함됐는지 살펴봅니다."
       />
 
-      {latestDrawNo ? (
+      {isLatestError ? (
+        <ServiceUnavailableNotice onRetry={() => refetchLatest()} />
+      ) : latestDrawNo ? (
         <StatsFilter
           onApply={(v) => setFilters(v)}
           isPending={isLoading && !!filters}
+          hideBonusToggle
           latestDrawNo={latestDrawNo}
+          jevInsight={stats?.jevInsight}
           defaultValues={{
             type: "all",
             startDraw: 1,
@@ -80,7 +86,7 @@ export default function ConsecutiveStatsPage() {
       )}
 
       {isError ? (
-        <ServiceUnavailableNotice onRetry={() => refetch()} />
+        <StatsErrorNotice error={error} onRetry={() => refetch()} />
       ) : !stats ? (
         <EmptyStateCard
           icon={Binary}

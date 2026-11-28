@@ -1,14 +1,16 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { AdvancedStats } from "@/features/lotto/types";
-import { lottoApi } from "@/features/lotto/api/lotto-api";
-import { useLottoNumberStats } from "@/features/lotto/hooks/use-lotto-query";
+import {
+  useLatestDrawNo,
+  useLottoNumberStats,
+} from "@/features/lotto/hooks/use-lotto-query";
 import {
   StatsFilter,
   FilterValues,
 } from "@/features/lotto/components/stats-filter";
+import { StatsErrorNotice } from "@/features/lotto/components/stats-error-notice";
 import {
   Card,
   CardContent,
@@ -30,10 +32,11 @@ export default function MarkovStatsPage() {
   const [hasRequested, setHasRequested] = useState(false);
   const [selectedNum, setSelectedNum] = useState<number | null>(null);
 
-  const { data: latestDrawNo } = useQuery({
-    queryKey: ["lotto", "latest-draw-no"],
-    queryFn: () => lottoApi.getLatestDrawNo(),
-  });
+  const {
+    data: latestDrawNo,
+    isError: isLatestError,
+    refetch: refetchLatest,
+  } = useLatestDrawNo();
 
   useEffect(() => {
     if (latestDrawNo && !filters) {
@@ -50,6 +53,7 @@ export default function MarkovStatsPage() {
     data: statsData,
     isLoading,
     isError,
+    error,
     refetch,
   } = useLottoNumberStats<AdvancedStats>(
     filters || undefined,
@@ -72,7 +76,9 @@ export default function MarkovStatsPage() {
         description="어떤 번호가 나온 다음 회차에 어떤 번호가 실제로 몇 번 나왔는지 세어 봅니다. 과거 기록이며 다음 회차의 확률과는 무관합니다."
       />
 
-      {latestDrawNo ? (
+      {isLatestError ? (
+        <ServiceUnavailableNotice onRetry={() => refetchLatest()} />
+      ) : latestDrawNo ? (
         <StatsFilter
           onApply={(v) => {
             setFilters(v);
@@ -81,6 +87,7 @@ export default function MarkovStatsPage() {
           isPending={isLoading && !!filters}
           isAdvanced
           latestDrawNo={latestDrawNo}
+          jevInsight={stats?.jevInsight}
           defaultValues={{
             type: "all",
             startDraw: 1,
@@ -93,7 +100,7 @@ export default function MarkovStatsPage() {
       )}
 
       {isError ? (
-        <ServiceUnavailableNotice onRetry={() => refetch()} />
+        <StatsErrorNotice error={error} onRetry={() => refetch()} />
       ) : !stats ? (
         <EmptyStateCard
           icon={Share2}

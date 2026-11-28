@@ -8,6 +8,7 @@ import { ServiceUnavailableNotice } from "@/shared/components/service-unavailabl
 import { ServiceUnavailableError } from "@/shared/lib/service-status";
 import { useLottoLatest } from "@/features/lotto/hooks/use-lotto-query";
 import { useLottoSearch } from "@/features/lotto/hooks/use-lotto-search";
+import type { LottoDraw } from "@/features/lotto/types";
 import type { LottoSearchQuery } from "@/features/lotto/lib/search-query";
 import { buildDrawTrendRows } from "@/features/lotto/lib/draw-trend-analysis";
 import {
@@ -17,12 +18,14 @@ import {
 import { SearchForm } from "@/features/lotto/components/search/search-form";
 import { MyNumbersPanel } from "@/features/lotto/components/search/my-numbers-panel";
 import { DrawCard } from "@/features/lotto/components/search/draw-card";
+import { DrawDetailDialog } from "@/features/lotto/components/search/draw-detail-dialog";
 
 const LOTTO_PICK_SIZE = 6;
 
 export default function SearchPage() {
   const [submitted, setSubmitted] = useState<LottoSearchQuery | null>(null);
   const [myNumbers, setMyNumbers] = useState<number[]>([]);
+  const [detailDraw, setDetailDraw] = useState<LottoDraw | null>(null);
 
   const { data: latestDraw } = useLottoLatest();
   const { data, isLoading, isFetching, isError, error, refetch } =
@@ -30,8 +33,6 @@ export default function SearchPage() {
 
   const draws = useMemo(() => data?.data ?? [], [data]);
 
-  // 홀짝·고저·AC 등은 회차 단독 지표라 항상 유효하지만, "직전 회차 재출현"은
-  // 결과가 연속 회차일 때만 의미가 있다. 번호 검색 결과는 건너뛴 회차가 많다.
   const isContiguous = !(submitted?.numbers && submitted.numbers.length > 0);
   const patternByDraw = useMemo(
     () => new Map(buildDrawTrendRows(draws).map((row) => [row.drawNo, row])),
@@ -47,9 +48,10 @@ export default function SearchPage() {
       draws.map((d) => [d.drw_no, checkDrawAgainstNumbers(d, myNumbers)]),
     );
   }, [draws, myNumbers]);
-  const rankSummary = myChecks
-    ? summarizeRankResults(Array.from(myChecks.values()))
-    : null;
+  const rankSummary =
+    !isLoading && !isFetching && myChecks && draws.length > 0
+      ? summarizeRankResults(Array.from(myChecks.values()))
+      : null;
 
   const highlightNumbers = submitted?.numbers;
   const highlightBonus = submitted?.includeBonus ?? false;
@@ -119,10 +121,20 @@ export default function SearchPage() {
               highlightNumbers={highlightNumbers}
               highlightBonus={highlightBonus}
               myCheck={myChecks?.get(draw.drw_no)}
+              onOpenDetail={setDetailDraw}
             />
           ))}
         </div>
       )}
+
+      {/* 최상단 단일 상세 모달 (최대 500개 카드의 중복 마운트 제거) */}
+      <DrawDetailDialog
+        draw={detailDraw}
+        open={detailDraw !== null}
+        onOpenChange={(open) => {
+          if (!open) setDetailDraw(null);
+        }}
+      />
     </div>
   );
 }

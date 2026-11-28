@@ -13,6 +13,9 @@ import {
 } from "@/features/lotto/lib/search-query";
 
 const DEFAULT_LIMIT = 10;
+const SEARCH_CACHE_HEADERS = {
+  "Cache-Control": "public, s-maxage=300, stale-while-revalidate=600",
+};
 
 // Next.js 라우트 파일은 HTTP 핸들러 외의 값을 export 할 수 없어서
 // 응답 타입은 hooks/use-lotto-search.ts 의 LottoSearchResult 와 맞춘다.
@@ -42,7 +45,7 @@ export async function GET(request: NextRequest) {
         data: (data ?? []) as LottoDraw[],
         truncated: false,
       };
-      return NextResponse.json(body);
+      return NextResponse.json(body, { headers: SEARCH_CACHE_HEADERS });
     }
 
     if (q.drwNoStart !== undefined) query = query.gte("drw_no", q.drwNoStart);
@@ -64,7 +67,7 @@ export async function GET(request: NextRequest) {
       data: truncated ? rows.slice(0, MAX_RESULTS) : rows,
       truncated,
     };
-    return NextResponse.json(body);
+    return NextResponse.json(body, { headers: SEARCH_CACHE_HEADERS });
   } catch (error) {
     return unexpectedErrorResponse("api/lotto/search", error);
   }

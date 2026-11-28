@@ -1,13 +1,11 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { BasicStats } from "@/features/lotto/types";
-import { lottoApi } from "@/features/lotto/api/lotto-api";
 import {
   StatsFilter,
   FilterValues,
 } from "@/features/lotto/components/stats-filter";
+import { StatsErrorNotice } from "@/features/lotto/components/stats-error-notice";
 import {
   Card,
   CardContent,
@@ -21,15 +19,19 @@ import { PageHeader } from "@/shared/ui/page-header";
 import { EmptyStateCard } from "@/shared/ui/empty-state-card";
 import { ServiceUnavailableNotice } from "@/shared/components/service-unavailable-notice";
 
-import { useLottoNumberStats } from "@/features/lotto/hooks/use-lotto-query";
+import {
+  useLatestDrawNo,
+  useLottoNumberStats,
+} from "@/features/lotto/hooks/use-lotto-query";
 
 export default function RangesStatsPage() {
   const [filters, setFilters] = useState<FilterValues | null>(null);
 
-  const { data: latestDrawNo } = useQuery({
-    queryKey: ["lotto", "latest-draw-no"],
-    queryFn: () => lottoApi.getLatestDrawNo(),
-  });
+  const {
+    data: latestDrawNo,
+    isError: isLatestError,
+    refetch: refetchLatest,
+  } = useLatestDrawNo();
 
   // 초기 로딩 시 전체 회차로 필터 설정
   useEffect(() => {
@@ -47,6 +49,7 @@ export default function RangesStatsPage() {
     data: statsData,
     isLoading,
     isError,
+    error,
     refetch,
   } = useLottoNumberStats(filters || undefined);
   const stats = statsData?.data || null;
@@ -78,11 +81,14 @@ export default function RangesStatsPage() {
         description="번호대별 분포를 통해 어느 구간에서 번호가 집중되는지 확인하세요."
       />
 
-      {latestDrawNo ? (
+      {isLatestError ? (
+        <ServiceUnavailableNotice onRetry={() => refetchLatest()} />
+      ) : latestDrawNo ? (
         <StatsFilter
           onApply={(v) => setFilters(v)}
           isPending={isLoading && !!filters}
           latestDrawNo={latestDrawNo}
+          jevInsight={stats?.jevInsight}
           defaultValues={{
             type: "all",
             startDraw: 1,
@@ -95,7 +101,7 @@ export default function RangesStatsPage() {
       )}
 
       {isError ? (
-        <ServiceUnavailableNotice onRetry={() => refetch()} />
+        <StatsErrorNotice error={error} onRetry={() => refetch()} />
       ) : !stats ? (
         <EmptyStateCard
           icon={BarChart3}

@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import dynamic from "next/dynamic";
+import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/shared/ui/button";
 
 // Three.js 관련 컴포넌트 동적 로딩 (~300KB 메인 번들에서 분리)
@@ -33,33 +34,44 @@ import { cn } from "@/shared/lib/utils";
 import { getLottoBallColor } from "@/features/lotto/lib/lotto-colors";
 import { PageHeader } from "@/shared/ui/page-header";
 
+function pickRandomSixNumbers(): number[] {
+  const pool = Array.from({ length: 45 }, (_, i) => i + 1);
+  // Fisher-Yates (Web Crypto 우선)
+  for (let i = pool.length - 1; i > 0; i--) {
+    let rand = Math.random();
+    if (typeof crypto !== "undefined" && crypto.getRandomValues) {
+      const buf = new Uint32Array(1);
+      crypto.getRandomValues(buf);
+      rand = buf[0] / (0xffffffff + 1);
+    }
+    const j = Math.floor(rand * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  return pool.slice(0, 6);
+}
+
 export default function RandomGeneratePage() {
+  const queryClient = useQueryClient();
   const [isSpinning, setIsSpinning] = useState(false);
   const [drawnNumbers, setDrawnNumbers] = useState<number[]>([]);
   const [isCompleted, setIsCompleted] = useState(false);
   const [targetNumbers, setTargetNumbers] = useState<number[]>([]);
   const [isReady, setIsReady] = useState(false); // 초기 로딩 완료 여부
-
   const [isModalOpen, setIsModalOpen] = useState(false);
 
-  const startDraw = async () => {
+  const sortedDrawnNumbers = useMemo(
+    () => [...drawnNumbers].sort((a, b) => a - b),
+    [drawnNumbers],
+  );
+
+  const startDraw = () => {
     if (isSpinning) return;
 
     setIsSpinning(true);
     setDrawnNumbers([]);
-    setTargetNumbers([]);
     setIsCompleted(false);
     setIsModalOpen(false);
-
-    // 미리 뽑을 번호 6개를 결정 (타겟)
-    const candidates: number[] = [];
-    while (candidates.length < 6) {
-      const num = Math.floor(Math.random() * 45) + 1;
-      if (!candidates.includes(num)) {
-        candidates.push(num);
-      }
-    }
-    setTargetNumbers(candidates);
+    setTargetNumbers(pickRandomSixNumbers());
   };
 
   const handleBallDrawn = (num: number) => {
@@ -76,16 +88,20 @@ export default function RandomGeneratePage() {
     });
   };
 
-  const handleCopy = () => {
-    const text = drawnNumbers.sort((a, b) => a - b).join(", ");
-    navigator.clipboard.writeText(text);
-    toast.success("번호가 클립보드에 복사되었습니다.", {
-      description: text,
-    });
+  const handleCopy = async () => {
+    const text = sortedDrawnNumbers.join(", ");
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success("번호가 클립보드에 복사되었습니다.", {
+        description: text,
+      });
+    } catch {
+      toast.error("클립보드 복사에 실패했습니다.");
+    }
   };
 
   const handleSave = async () => {
-    if (drawnNumbers.length !== 6) {
+    if (sortedDrawnNumbers.length !== 6) {
       toast.error("추첨이 완료되지 않았습니다.");
       return;
     }
@@ -95,24 +111,43 @@ export default function RandomGeneratePage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          numbers: drawnNumbers.sort((a, b) => a - b),
+          numbers: sortedDrawnNumbers,
           source: "simulation",
         }),
       });
 
-      if (!res.ok) {
-        const data = await res.json();
-        throw new Error(data.error || "저장에 실패했습니다.");
+      if (res.status === 401 || res.status === 403) {
+        toast.error(
+          "로그인이 필요합니다. 로그인 후 번호를 저장할 수 있습니다.",
+        );
+        return;
       }
 
-      toast.success("마이페이지에 번호가 저장되었습니다!", {
-        description: drawnNumbers.sort((a, b) => a - b).join(", "),
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as {
+          error?: string;
+        };
+        const message =
+          data.error && data.error !== "Unauthorized"
+            ? data.error
+            : "저장에 실패했습니다.";
+        throw new Error(message);
+      }
+
+      await queryClient.invalidateQueries({
+        queryKey: ["lotto", "saved-numbers"],
       });
-    } catch (error: any) {
+
+      toast.success("마이페이지에 번호가 저장되었습니다!", {
+        description: sortedDrawnNumbers.join(", "),
+      });
+    } catch (error: unknown) {
       console.error("Save error:", error);
-      toast.error(
-        error.message || "저장에 실패했습니다. 로그인 상태를 확인해주세요.",
-      );
+      const message =
+        error instanceof Error && error.message
+          ? error.message
+          : "저장에 실패했습니다. 로그인 상태를 확인해주세요.";
+      toast.error(message);
     }
   };
 
@@ -193,22 +228,20 @@ export default function RandomGeneratePage() {
           </DialogHeader>
 
           <div className="py-4 md:py-8 flex justify-center gap-2 md:gap-3 flex-wrap">
-            {drawnNumbers
-              .sort((a, b) => a - b)
-              .map((num, idx) => (
-                <div
-                  key={idx}
-                  className={cn(
-                    "w-10 h-10 md:w-12 md:h-12 rounded-full flex items-center justify-center text-white font-bold text-sm md:text-lg shadow-lg ring-2 ring-white/10 animate-in zoom-in duration-500",
-                  )}
-                  style={{
-                    animationDelay: `${idx * 100}ms`,
-                    backgroundColor: getLottoBallColor(num),
-                  }}
-                >
-                  {num}
-                </div>
-              ))}
+            {sortedDrawnNumbers.map((num, idx) => (
+              <div
+                key={num}
+                className={cn(
+                  "w-10 h-10 md:w-12 md:h-12 rounded-full flex items-center justify-center text-white font-bold text-sm md:text-lg shadow-lg ring-2 ring-white/10 animate-in zoom-in duration-500",
+                )}
+                style={{
+                  animationDelay: `${idx * 100}ms`,
+                  backgroundColor: getLottoBallColor(num),
+                }}
+              >
+                {num}
+              </div>
+            ))}
           </div>
 
           <DialogFooter className="flex flex-col sm:flex-row gap-2 mt-2 md:mt-4">

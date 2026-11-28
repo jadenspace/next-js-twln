@@ -44,7 +44,10 @@ export function NumberGrid({
     <div
       role="group"
       aria-label="번호 선택"
-      className={cn("grid grid-cols-9 gap-1.5 sm:gap-2", className)}
+      className={cn(
+        "grid grid-cols-7 sm:grid-cols-9 gap-1.5 sm:gap-2 w-full",
+        className,
+      )}
     >
       {ALL_NUMBERS.map((num) => {
         const isSelected = selected.includes(num);
@@ -57,7 +60,7 @@ export function NumberGrid({
             disabled={isDisabled}
             onClick={() => toggle(num)}
             className={cn(
-              "h-8 w-8 sm:h-9 sm:w-9 rounded-full border text-xs sm:text-sm font-semibold transition-colors",
+              "aspect-square w-full max-w-9 mx-auto flex items-center justify-center rounded-full border text-xs sm:text-sm font-semibold transition-colors",
               isSelected
                 ? selectedTone(num)
                 : "bg-background border-border hover:bg-muted",

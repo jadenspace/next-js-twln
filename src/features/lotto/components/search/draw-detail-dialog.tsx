@@ -1,13 +1,11 @@
 "use client";
 
-import { Button } from "@/shared/ui/button";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from "@/shared/ui/dialog";
 import { BonusLotteryBall, LotteryBall } from "@/shared/ui/lottery-ball";
 import type { LottoDraw } from "../../types";
@@ -50,7 +48,25 @@ function Stat({
   );
 }
 
-export function DrawDetailDialog({ draw }: { draw: LottoDraw }) {
+interface DrawDetailDialogProps {
+  draw: LottoDraw | null;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}
+
+/**
+ * 검색 페이지 최상단에 단일 인스턴스로 호이스팅해 사용하는 당첨 상세 모달.
+ * 500개 카드마다 Dialog 를 중복 마운트하던 DOM/렌더 부하를 제거한다.
+ */
+export function DrawDetailDialog({
+  draw,
+  open,
+  onOpenChange,
+}: DrawDetailDialogProps) {
+  if (!draw) {
+    return <Dialog open={false} onOpenChange={onOpenChange} />;
+  }
+
   const rankRows = getRankRows(draw);
   const first = rankRows[0];
   const winType = getWinTypeBreakdown(draw);
@@ -59,19 +75,16 @@ export function DrawDetailDialog({ draw }: { draw: LottoDraw }) {
   const totalWinners = Number(draw.sum_win_nope ?? 0);
 
   return (
-    <Dialog>
-      <DialogTrigger asChild>
-        <Button variant="outline">당첨정보 상세보기</Button>
-      </DialogTrigger>
-      <DialogContent className="sm:max-w-lg max-h-[90vh] flex flex-col p-0 overflow-hidden gap-0">
-        <DialogHeader className="sticky top-0 bg-background px-6 pt-6 pb-4 border-b z-10">
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-[calc(100vw-2rem)] sm:max-w-lg max-h-[90vh] flex flex-col p-0 overflow-hidden gap-0">
+        <DialogHeader className="sticky top-0 bg-background px-5 sm:px-6 pt-5 sm:pt-6 pb-4 border-b z-10">
           <DialogTitle>
             <span className="text-primary">{draw.drw_no}회</span> 당첨 상세정보
           </DialogTitle>
           <DialogDescription>({draw.drw_no_date})</DialogDescription>
         </DialogHeader>
 
-        <div className="py-4 space-y-6 overflow-y-auto px-6 flex-1">
+        <div className="py-4 space-y-6 overflow-y-auto px-5 sm:px-6 flex-1">
           <section>
             <h3 className="text-base font-semibold mb-3 text-center">
               당첨번호
@@ -123,15 +136,15 @@ export function DrawDetailDialog({ draw }: { draw: LottoDraw }) {
                 {rankRows.map((row) => (
                   <div
                     key={row.rank}
-                    className="p-3 bg-muted/50 rounded-md grid grid-cols-[auto_1fr] items-center gap-3"
+                    className="p-3 bg-muted/50 rounded-md flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-3"
                   >
-                    <div>
+                    <div className="min-w-0">
                       <p className="font-bold text-base">{row.rank}등</p>
-                      <p className="text-[11px] text-muted-foreground whitespace-nowrap">
+                      <p className="text-[11px] text-muted-foreground break-keep">
                         {RANK_NOTE[row.rank]}
                       </p>
                     </div>
-                    <div className="text-right min-w-0">
+                    <div className="sm:text-right min-w-0">
                       <p className="font-semibold">{formatWon(row.amount)}</p>
                       <p className="text-xs text-muted-foreground">
                         {row.winners.toLocaleString("ko-KR")}게임

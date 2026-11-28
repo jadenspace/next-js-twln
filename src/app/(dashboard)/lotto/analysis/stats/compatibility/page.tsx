@@ -1,14 +1,16 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { AdvancedStats } from "@/features/lotto/types";
-import { lottoApi } from "@/features/lotto/api/lotto-api";
-import { useLottoNumberStats } from "@/features/lotto/hooks/use-lotto-query";
+import {
+  useLatestDrawNo,
+  useLottoNumberStats,
+} from "@/features/lotto/hooks/use-lotto-query";
 import {
   StatsFilter,
   FilterValues,
 } from "@/features/lotto/components/stats-filter";
+import { StatsErrorNotice } from "@/features/lotto/components/stats-error-notice";
 import {
   Card,
   CardContent,
@@ -62,10 +64,11 @@ export default function CompatibilityStatsPage() {
   const [hasRequested, setHasRequested] = useState(false);
   const [targetNum, setTargetNum] = useState<number | null>(null);
 
-  const { data: latestDrawNo } = useQuery({
-    queryKey: ["lotto", "latest-draw-no"],
-    queryFn: () => lottoApi.getLatestDrawNo(),
-  });
+  const {
+    data: latestDrawNo,
+    isError: isLatestError,
+    refetch: refetchLatest,
+  } = useLatestDrawNo();
 
   useEffect(() => {
     if (latestDrawNo && !filters) {
@@ -77,6 +80,7 @@ export default function CompatibilityStatsPage() {
     data: statsData,
     isLoading,
     isError,
+    error,
     refetch,
   } = useLottoNumberStats<AdvancedStats>(
     filters || undefined,
@@ -136,7 +140,9 @@ export default function CompatibilityStatsPage() {
         description="번호 조합을 빠르게 비교하고, 선택 번호에 대한 파트너를 한 번에 볼 수 있는 페이지입니다."
       />
 
-      {latestDrawNo ? (
+      {isLatestError ? (
+        <ServiceUnavailableNotice onRetry={() => refetchLatest()} />
+      ) : latestDrawNo ? (
         <StatsFilter
           onApply={(v) => {
             setFilters(v);
@@ -145,6 +151,7 @@ export default function CompatibilityStatsPage() {
           isPending={isLoading && !!filters}
           isAdvanced
           latestDrawNo={latestDrawNo}
+          jevInsight={stats?.jevInsight}
           defaultValues={createDefaultFilters(latestDrawNo)}
         />
       ) : (
@@ -152,7 +159,7 @@ export default function CompatibilityStatsPage() {
       )}
 
       {isError ? (
-        <ServiceUnavailableNotice onRetry={() => refetch()} />
+        <StatsErrorNotice error={error} onRetry={() => refetch()} />
       ) : !stats ? (
         <EmptyStateCard
           icon={Heart}

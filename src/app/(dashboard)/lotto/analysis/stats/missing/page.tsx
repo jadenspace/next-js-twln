@@ -1,21 +1,16 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { BasicStats } from "@/features/lotto/types";
-import { lottoApi } from "@/features/lotto/api/lotto-api";
-import { useLottoNumberStats } from "@/features/lotto/hooks/use-lotto-query";
+import {
+  useLatestDrawNo,
+  useLottoNumberStats,
+} from "@/features/lotto/hooks/use-lotto-query";
 import {
   StatsFilter,
   FilterValues,
 } from "@/features/lotto/components/stats-filter";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-  CardDescription,
-} from "@/shared/ui/card";
+import { StatsErrorNotice } from "@/features/lotto/components/stats-error-notice";
+import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card";
 import { Timer, AlertCircle } from "lucide-react";
 import { cn } from "@/shared/lib/utils";
 import { LotteryBall } from "@/shared/ui/lottery-ball";
@@ -26,10 +21,11 @@ import { ServiceUnavailableNotice } from "@/shared/components/service-unavailabl
 export default function MissingStatsPage() {
   const [filters, setFilters] = useState<FilterValues | null>(null);
 
-  const { data: latestDrawNo } = useQuery({
-    queryKey: ["lotto", "latest-draw-no"],
-    queryFn: () => lottoApi.getLatestDrawNo(),
-  });
+  const {
+    data: latestDrawNo,
+    isError: isLatestError,
+    refetch: refetchLatest,
+  } = useLatestDrawNo();
 
   useEffect(() => {
     if (latestDrawNo && !filters) {
@@ -46,6 +42,7 @@ export default function MissingStatsPage() {
     data: statsData,
     isLoading,
     isError,
+    error,
     refetch,
   } = useLottoNumberStats(filters || undefined);
   const stats = statsData?.data || null;
@@ -61,11 +58,14 @@ export default function MissingStatsPage() {
         description="번호별로 몇 회차째 나오지 않았는지 보여줍니다. 오래 안 나온 번호가 나올 차례인 것은 아니며, 매 회차 모든 번호의 확률은 같습니다."
       />
 
-      {latestDrawNo ? (
+      {isLatestError ? (
+        <ServiceUnavailableNotice onRetry={() => refetchLatest()} />
+      ) : latestDrawNo ? (
         <StatsFilter
           onApply={(v) => setFilters(v)}
           isPending={isLoading && !!filters}
           latestDrawNo={latestDrawNo}
+          jevInsight={stats?.jevInsight}
           defaultValues={{
             type: "all",
             startDraw: 1,
@@ -78,7 +78,7 @@ export default function MissingStatsPage() {
       )}
 
       {isError ? (
-        <ServiceUnavailableNotice onRetry={() => refetch()} />
+        <StatsErrorNotice error={error} onRetry={() => refetch()} />
       ) : !stats ? (
         <EmptyStateCard
           icon={Timer}

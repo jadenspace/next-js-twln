@@ -22,9 +22,8 @@ import {
   countMultiplesOf3,
   countMultiplesOf5,
   countSquares,
-  generateRandomCombination,
-  generateRandomCombinationWithFixed,
 } from "../lib/lotto-math";
+import { sampleMatchingCombinations } from "../lib/combination-counter";
 
 export class PatternFilter {
   /**
@@ -437,6 +436,51 @@ export class PatternFilter {
       }
 
       attempts++;
+    }
+
+    // 희소 필터 조건(예: 전체 유효 조합이 5~400개뿐인 경우)으로 랜덤 기각 샘플링이
+    // 모자라면 가지치기 전수 저수지 샘플러로 나머지를 보충한다.
+    if (results.length < count) {
+      const existingKeys = new Set(results.map((r) => r.numbers.join(",")));
+      const fixedSet = new Set(fixedNumbers);
+      const excludedSet = new Set(filters.excludedNumbers || []);
+      const availableNumbers: number[] = [];
+      for (let n = 1; n <= 45; n++) {
+        if (!fixedSet.has(n) && !excludedSet.has(n)) {
+          availableNumbers.push(n);
+        }
+      }
+
+      const needed = count - results.length;
+      const fallbackCombos = sampleMatchingCombinations(
+        fixedNumbers,
+        availableNumbers,
+        {
+          sumRange: filters.sumRange,
+          acRange: filters.acRange,
+          oddEvenRatios: filters.oddEvenRatios,
+          highLowRatios: filters.highLowRatios,
+          consecutivePattern: filters.consecutivePattern,
+          sameEndDigit: filters.sameEndDigit,
+          sameSection: filters.sameSection,
+        },
+        needed,
+        (candidate) =>
+          !existingKeys.has(candidate.join(",")) &&
+          this.matchesAllFilters(candidate, filters, statsData),
+      );
+
+      for (const combo of fallbackCombos) {
+        if (results.length >= count) break;
+        const key = combo.join(",");
+        if (!existingKeys.has(key)) {
+          existingKeys.add(key);
+          results.push({
+            numbers: combo,
+            patterns: this.calculatePatterns(combo),
+          });
+        }
+      }
     }
 
     if (results.length < count) {

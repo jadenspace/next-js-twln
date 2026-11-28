@@ -1,14 +1,16 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { AdvancedStats } from "@/features/lotto/types";
-import { lottoApi } from "@/features/lotto/api/lotto-api";
-import { useLottoNumberStats } from "@/features/lotto/hooks/use-lotto-query";
+import {
+  useLatestDrawNo,
+  useLottoNumberStats,
+} from "@/features/lotto/hooks/use-lotto-query";
 import {
   StatsFilter,
   FilterValues,
 } from "@/features/lotto/components/stats-filter";
+import { StatsErrorNotice } from "@/features/lotto/components/stats-error-notice";
 import {
   Card,
   CardContent,
@@ -16,8 +18,7 @@ import {
   CardTitle,
   CardDescription,
 } from "@/shared/ui/card";
-import { Scale, Activity, Maximize2, Info } from "lucide-react";
-import { cn } from "@/shared/lib/utils";
+import { Scale, Activity, Maximize2 } from "lucide-react";
 import { PageHeader } from "@/shared/ui/page-header";
 import { EmptyStateCard } from "@/shared/ui/empty-state-card";
 import { ServiceUnavailableNotice } from "@/shared/components/service-unavailable-notice";
@@ -28,10 +29,11 @@ export default function JapaneseStatsPage() {
   // 누르기 전에는 요청하지 않는다.
   const [hasRequested, setHasRequested] = useState(false);
 
-  const { data: latestDrawNo } = useQuery({
-    queryKey: ["lotto", "latest-draw-no"],
-    queryFn: () => lottoApi.getLatestDrawNo(),
-  });
+  const {
+    data: latestDrawNo,
+    isError: isLatestError,
+    refetch: refetchLatest,
+  } = useLatestDrawNo();
 
   useEffect(() => {
     if (latestDrawNo && !filters) {
@@ -48,6 +50,7 @@ export default function JapaneseStatsPage() {
     data: statsData,
     isLoading,
     isError,
+    error,
     refetch,
   } = useLottoNumberStats<AdvancedStats>(
     filters || undefined,
@@ -66,7 +69,9 @@ export default function JapaneseStatsPage() {
         description="일본의 분석가 후나츠 사카이의 이론에 따라 합계(Sum), 평균(Avg), 산도(Spread) 균형을 확인합니다."
       />
 
-      {latestDrawNo ? (
+      {isLatestError ? (
+        <ServiceUnavailableNotice onRetry={() => refetchLatest()} />
+      ) : latestDrawNo ? (
         <StatsFilter
           onApply={(v) => {
             setFilters(v);
@@ -74,7 +79,9 @@ export default function JapaneseStatsPage() {
           }}
           isPending={isLoading && !!filters}
           isAdvanced
+          hideBonusToggle
           latestDrawNo={latestDrawNo}
+          jevInsight={stats?.jevInsight}
           defaultValues={{
             type: "all",
             startDraw: 1,
@@ -87,7 +94,7 @@ export default function JapaneseStatsPage() {
       )}
 
       {isError ? (
-        <ServiceUnavailableNotice onRetry={() => refetch()} />
+        <StatsErrorNotice error={error} onRetry={() => refetch()} />
       ) : !stats ? (
         <EmptyStateCard
           icon={Scale}

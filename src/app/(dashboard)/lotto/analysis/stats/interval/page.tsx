@@ -1,21 +1,17 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { AdvancedStats } from "@/features/lotto/types";
-import { lottoApi } from "@/features/lotto/api/lotto-api";
-import { useLottoNumberStats } from "@/features/lotto/hooks/use-lotto-query";
+import {
+  useLatestDrawNo,
+  useLottoNumberStats,
+} from "@/features/lotto/hooks/use-lotto-query";
 import {
   StatsFilter,
   FilterValues,
 } from "@/features/lotto/components/stats-filter";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-  CardDescription,
-} from "@/shared/ui/card";
+import { StatsErrorNotice } from "@/features/lotto/components/stats-error-notice";
+import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card";
 import { Ruler, ArrowRightLeft, Info } from "lucide-react";
 import { cn } from "@/shared/lib/utils";
 import { PageHeader } from "@/shared/ui/page-header";
@@ -28,10 +24,11 @@ export default function IntervalStatsPage() {
   // 누르기 전에는 요청하지 않는다.
   const [hasRequested, setHasRequested] = useState(false);
 
-  const { data: latestDrawNo } = useQuery({
-    queryKey: ["lotto", "latest-draw-no"],
-    queryFn: () => lottoApi.getLatestDrawNo(),
-  });
+  const {
+    data: latestDrawNo,
+    isError: isLatestError,
+    refetch: refetchLatest,
+  } = useLatestDrawNo();
 
   useEffect(() => {
     if (latestDrawNo && !filters) {
@@ -48,6 +45,7 @@ export default function IntervalStatsPage() {
     data: statsData,
     isLoading,
     isError,
+    error,
     refetch,
   } = useLottoNumberStats<AdvancedStats>(
     filters || undefined,
@@ -65,7 +63,9 @@ export default function IntervalStatsPage() {
         description="당첨 번호들 사이의 거리(간격)를 분석하여 번호 배열의 패턴을 파악합니다."
       />
 
-      {latestDrawNo ? (
+      {isLatestError ? (
+        <ServiceUnavailableNotice onRetry={() => refetchLatest()} />
+      ) : latestDrawNo ? (
         <StatsFilter
           onApply={(v) => {
             setFilters(v);
@@ -73,7 +73,9 @@ export default function IntervalStatsPage() {
           }}
           isPending={isLoading && !!filters}
           isAdvanced
+          hideBonusToggle
           latestDrawNo={latestDrawNo}
+          jevInsight={stats?.jevInsight}
           defaultValues={{
             type: "all",
             startDraw: 1,
@@ -86,7 +88,7 @@ export default function IntervalStatsPage() {
       )}
 
       {isError ? (
-        <ServiceUnavailableNotice onRetry={() => refetch()} />
+        <StatsErrorNotice error={error} onRetry={() => refetch()} />
       ) : !stats ? (
         <EmptyStateCard
           icon={Ruler}

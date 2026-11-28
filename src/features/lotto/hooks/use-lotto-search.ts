@@ -26,10 +26,18 @@ export function toSearchParams(query: LottoSearchQuery): URLSearchParams {
 
 /**
  * 당첨번호 검색. query 가 null 이면 최근 회차 기본 조회다.
- * 과거 회차 데이터는 바뀌지 않으므로 조건 검색은 무한 캐시하고,
- * 기본 조회만 새 회차 반영을 위해 1시간 뒤 다시 받는다.
+ * 시작·종료 회차가 모두 고정된 닫힌 회차 구간만 무한 캐시하고,
+ * 번호 검색·날짜 검색·기본 조회는 토요일 신규 추첨이 반영되도록 15분 캐시한다.
  */
 export function useLottoSearch(query: LottoSearchQuery | null) {
+  const isClosedDrawRange =
+    query !== null &&
+    query.drwNoStart !== undefined &&
+    query.drwNoEnd !== undefined &&
+    !query.dateStart &&
+    !query.dateEnd &&
+    (!query.numbers || query.numbers.length === 0);
+
   return useQuery<LottoSearchResult, Error>({
     queryKey: ["lotto", "search", query ?? "latest"],
     queryFn: async () => {
@@ -42,7 +50,7 @@ export function useLottoSearch(query: LottoSearchQuery | null) {
       }
       return res.json();
     },
-    staleTime: query ? Infinity : 1000 * 60 * 60,
+    staleTime: isClosedDrawRange ? Infinity : 1000 * 60 * 15,
     retry: (count, error) =>
       !(error instanceof ServiceUnavailableError) && count < 1,
   });

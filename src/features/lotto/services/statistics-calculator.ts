@@ -119,14 +119,22 @@ export class StatisticsCalculator {
     const sortedDraws = [...this.draws].sort((a, b) => a.drw_no - b.drw_no);
     const earliestDrawNo = sortedDraws[0]?.drw_no || 0;
 
+    const initialEndingDigit: Record<number, number> = {};
+    for (let d = 0; d <= 9; d++) initialEndingDigit[d] = 0;
+
+    const initialNineRanges: Record<string, number> = {};
+    for (let r = 0; r < 9; r++) {
+      initialNineRanges[`${r * 5 + 1}-${(r + 1) * 5}`] = 0;
+    }
+
     const advanced: AdvancedStats = {
       ...basic,
       regression: { averageCycles: {}, lastCycles: {}, stdDev: {} },
       markov: { transitionMatrix: {} },
-      endingDigit: {},
+      endingDigit: initialEndingDigit,
       compatibility: { pairs: {} },
       mathProperty: { primes: 0, multiplesOf3: 0, composites: 0 },
-      nineRanges: {},
+      nineRanges: initialNineRanges,
       interval: { averageGaps: [0, 0, 0, 0, 0], drawGaps: {} },
       expertBalance: { sums: [], averages: [], spreads: [] },
     };
@@ -185,21 +193,20 @@ export class StatisticsCalculator {
         occurrenceHistory[n].push(draw.drw_no);
       });
 
-      // Compatibility (6C2 - typically based on basic numbers)
-      for (let i = 0; i < basicNos.length; i++) {
-        for (let j = i + 1; j < basicNos.length; j++) {
-          const pair = [basicNos[i], basicNos[j]]
-            .sort((a, b) => a - b)
-            .join(",");
+      // Compatibility (동반 출현: includeBonus 가 켜지면 7개 번호 C(7,2)=21쌍 반영)
+      const sortedTargetNums = [...nums].sort((a, b) => a - b);
+      for (let i = 0; i < sortedTargetNums.length; i++) {
+        for (let j = i + 1; j < sortedTargetNums.length; j++) {
+          const pair = `${sortedTargetNums[i]},${sortedTargetNums[j]}`;
           advanced.compatibility.pairs[pair] =
             (advanced.compatibility.pairs[pair] || 0) + 1;
         }
       }
 
-      // Markov (Transition from current's basic numbers to next's basic numbers)
+      // Markov (다음 회차 전이 횟수: includeBonus 가 켜지면 보너스 번호도 포함)
       if (index < sortedDraws.length - 1) {
         const nextDraw = sortedDraws[index + 1];
-        const nextNums = [
+        const nextBasic = [
           nextDraw.drwt_no1,
           nextDraw.drwt_no2,
           nextDraw.drwt_no3,
@@ -207,7 +214,10 @@ export class StatisticsCalculator {
           nextDraw.drwt_no5,
           nextDraw.drwt_no6,
         ];
-        basicNos.forEach((p) => {
+        const nextNums = includeBonus
+          ? [...nextBasic, nextDraw.bnus_no]
+          : nextBasic;
+        sortedTargetNums.forEach((p) => {
           if (!advanced.markov.transitionMatrix[p])
             advanced.markov.transitionMatrix[p] = {};
           nextNums.forEach((n) => {

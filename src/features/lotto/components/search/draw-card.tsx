@@ -1,6 +1,7 @@
 "use client";
 
 import { Badge } from "@/shared/ui/badge";
+import { Button } from "@/shared/ui/button";
 import { Card, CardContent, CardHeader } from "@/shared/ui/card";
 import { BonusLotteryBall, LotteryBall } from "@/shared/ui/lottery-ball";
 import { cn } from "@/shared/lib/utils";
@@ -12,7 +13,6 @@ import {
   type DrawTrendRow,
 } from "../../lib/draw-trend-analysis";
 import { formatWon } from "../../lib/format-won";
-import { DrawDetailDialog } from "./draw-detail-dialog";
 
 interface DrawCardProps {
   draw: LottoDraw;
@@ -28,6 +28,8 @@ interface DrawCardProps {
   highlightBonus?: boolean;
   /** 내 번호 당첨 확인 결과. 있으면 맞은 공만 남기고 나머지는 흐리게 한다. */
   myCheck?: MyNumbersCheck;
+  /** 상세 모달 열기 콜백 (상위 단일 모달 호출) */
+  onOpenDetail: (draw: LottoDraw) => void;
 }
 
 function rankBadgeClass(rank: MyNumbersCheck["rank"]) {
@@ -54,6 +56,7 @@ export function DrawCard({
   highlightNumbers,
   highlightBonus = false,
   myCheck,
+  onOpenDetail,
 }: DrawCardProps) {
   const numbers = getDrawNumbers(draw);
   const highlightSet = new Set(highlightNumbers ?? []);
@@ -68,7 +71,7 @@ export function DrawCard({
   const isBonusDimmed = myCheck ? !myCheck.bonusMatched : false;
 
   return (
-    <Card className="overflow-hidden">
+    <Card className="overflow-hidden pt-0">
       <CardHeader className="bg-muted/50 py-4">
         <div className="flex justify-between items-center gap-4">
           <div className="flex flex-col md:flex-row md:items-center gap-1 md:gap-2">
@@ -146,7 +149,9 @@ export function DrawCard({
         )}
 
         <div className="text-center">
-          <DrawDetailDialog draw={draw} />
+          <Button variant="outline" onClick={() => onOpenDetail(draw)}>
+            당첨정보 상세보기
+          </Button>
         </div>
       </CardContent>
     </Card>

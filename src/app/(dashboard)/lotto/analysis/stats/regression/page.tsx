@@ -1,15 +1,17 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { History, TrendingUp, AlertTriangle } from "lucide-react";
 import { AdvancedStats } from "@/features/lotto/types";
-import { lottoApi } from "@/features/lotto/api/lotto-api";
-import { useLottoNumberStats } from "@/features/lotto/hooks/use-lotto-query";
+import {
+  useLatestDrawNo,
+  useLottoNumberStats,
+} from "@/features/lotto/hooks/use-lotto-query";
 import {
   StatsFilter,
   FilterValues,
 } from "@/features/lotto/components/stats-filter";
+import { StatsErrorNotice } from "@/features/lotto/components/stats-error-notice";
 import {
   Card,
   CardContent,
@@ -27,10 +29,10 @@ type RegressionRow = {
   num: string;
   numericNum: number;
   lag: number;
-  avg: number;
-  std: number;
-  gap: number;
-  absGap: number;
+  avg: number | null;
+  std: number | null;
+  gap: number | null;
+  absGap: number | null;
 };
 
 type RegressionViewModel = {
@@ -52,12 +54,24 @@ function getDefaultFilters(latestDrawNo: number): FilterValues {
 function buildRegressionViewModel(
   stats: AdvancedStats | null,
 ): RegressionViewModel {
-  const rows = stats
+  const rows: RegressionRow[] = stats
     ? Object.entries(stats.regression.lastCycles)
         .map(([num, lag]) => {
           const numericNum = Number(num);
-          const avg = stats.regression.averageCycles[numericNum] || 0;
-          const std = stats.regression.stdDev[numericNum] || 0;
+          const rawAvg = stats.regression.averageCycles[numericNum];
+          const rawStd = stats.regression.stdDev[numericNum];
+          const hasEnoughHistory =
+            typeof rawAvg === "number" && Number.isFinite(rawAvg) && rawAvg > 0;
+
+          const avg = hasEnoughHistory ? rawAvg : null;
+          const std =
+            hasEnoughHistory &&
+            typeof rawStd === "number" &&
+            Number.isFinite(rawStd)
+              ? rawStd
+              : null;
+          const gap = avg !== null ? lag - avg : null;
+          const absGap = gap !== null ? Math.abs(gap) : null;
 
           return {
             num,
@@ -65,23 +79,34 @@ function buildRegressionViewModel(
             lag,
             avg,
             std,
-            gap: lag - avg,
-            absGap: Math.abs(lag - avg),
+            gap,
+            absGap,
           };
         })
         .sort((a, b) => b.lag - a.lag)
     : [];
 
+  // 평균 주기가 계산된(구간 내 2회 이상 출현한) 번호만 늦어짐/안정 요약 대상에 포함한다.
   const summary = rows.reduce(
     (acc, row) => {
+      if (row.gap === null || row.absGap === null) {
+        return acc;
+      }
+
       if (row.gap > 0) {
         acc.delayedRows.push(row);
-        if (!acc.mostDelayed || row.gap > acc.mostDelayed.gap) {
+        if (
+          !acc.mostDelayed ||
+          (acc.mostDelayed.gap !== null && row.gap > acc.mostDelayed.gap)
+        ) {
           acc.mostDelayed = row;
         }
       }
 
-      if (!acc.mostStable || row.absGap < acc.mostStable.absGap) {
+      if (
+        !acc.mostStable ||
+        (acc.mostStable.absGap !== null && row.absGap < acc.mostStable.absGap)
+      ) {
         acc.mostStable = row;
       }
 
@@ -99,14 +124,13 @@ function buildRegressionViewModel(
 
 export default function RegressionStatsPage() {
   const [filters, setFilters] = useState<FilterValues | null>(null);
-  // 심화 분석은 1회당 200P가 차감되므로, 사용자가 직접 "분석 적용"을
-  // 누르기 전에는 요청하지 않는다.
   const [hasRequested, setHasRequested] = useState(false);
 
-  const { data: latestDrawNo } = useQuery({
-    queryKey: ["lotto", "latest-draw-no"],
-    queryFn: () => lottoApi.getLatestDrawNo(),
-  });
+  const {
+    data: latestDrawNo,
+    isError: isLatestError,
+    refetch: refetchLatest,
+  } = useLatestDrawNo();
 
   const defaultFilters = useMemo(
     () => (latestDrawNo ? getDefaultFilters(latestDrawNo) : null),
@@ -123,6 +147,7 @@ export default function RegressionStatsPage() {
     data: statsData,
     isLoading,
     isError,
+    error,
     refetch,
   } = useLottoNumberStats<AdvancedStats>(
     filters || undefined,
@@ -143,7 +168,9 @@ export default function RegressionStatsPage() {
         description="번호별 출현 주기를 비교해 현재 흐름이 평균 리듬에서 얼마나 벗어났는지 살펴봅니다."
       />
 
-      {latestDrawNo ? (
+      {isLatestError ? (
+        <ServiceUnavailableNotice onRetry={() => refetchLatest()} />
+      ) : latestDrawNo ? (
         <StatsFilter
           onApply={(nextFilters) => {
             setFilters(nextFilters);
@@ -152,6 +179,7 @@ export default function RegressionStatsPage() {
           isPending={isLoading && !!filters}
           isAdvanced
           latestDrawNo={latestDrawNo}
+          jevInsight={stats?.jevInsight}
           defaultValues={defaultFilters as FilterValues}
         />
       ) : (
@@ -159,7 +187,7 @@ export default function RegressionStatsPage() {
       )}
 
       {isError ? (
-        <ServiceUnavailableNotice onRetry={() => refetch()} />
+        <StatsErrorNotice error={error} onRetry={() => refetch()} />
       ) : !stats ? (
         <EmptyStateCard
           icon={History}
@@ -192,7 +220,7 @@ export default function RegressionStatsPage() {
             <Card className="border-sky-200/70 bg-sky-50/40 dark:border-sky-900/60 dark:bg-sky-950/20">
               <CardHeader className="pb-2">
                 <CardDescription className="text-sky-700 dark:text-sky-300">
-                  가장 안정적인 번호
+                  평균 주기에 가장 가까운 번호
                 </CardDescription>
                 <CardTitle className="text-2xl md:text-3xl">
                   {mostStable ? `${mostStable.num}번` : "-"}
@@ -210,7 +238,9 @@ export default function RegressionStatsPage() {
             </CardHeader>
             <CardContent className="text-sm leading-6 text-muted-foreground md:text-base">
               회귀는 다음에 나올 번호를 예측하는 도구가 아니라, 현재 흐름이
-              평균적인 리듬에서 얼마나 벗어났는지 확인하는 참고 지표입니다.
+              평균적인 리듬에서 얼마나 벗어났는지 확인하는 참고 지표입니다. 선택
+              구간에서 2회 미만 출현한 번호는 평균 주기 산출이 불가능하므로 요약
+              지표에서 제외됩니다.
             </CardContent>
           </Card>
 
@@ -221,7 +251,8 @@ export default function RegressionStatsPage() {
                 번호별 리듬 비교
               </CardTitle>
               <CardDescription>
-                현재 기다림, 평균 주기, 차이, 흔들림을 한눈에 비교합니다.
+                현재 기다림, 평균 주기, 차이, 흔들림(표준편차)을 한눈에
+                비교합니다.
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -239,7 +270,9 @@ export default function RegressionStatsPage() {
                       <div>
                         <p className="text-sm font-bold">번호 {row.num}</p>
                         <p className="text-[10px] text-muted-foreground">
-                          리듬 기준 비교
+                          {row.avg !== null
+                            ? "리듬 기준 비교"
+                            : "주기 표본 부족 (2회 미만)"}
                         </p>
                       </div>
                     </div>
@@ -252,7 +285,7 @@ export default function RegressionStatsPage() {
                       <div className="rounded-md bg-background/80 px-2 py-2">
                         <p className="text-muted-foreground">평균 주기</p>
                         <p className="mt-1 font-semibold">
-                          {row.avg.toFixed(1)}회
+                          {row.avg !== null ? `${row.avg.toFixed(1)}회` : "-"}
                         </p>
                       </div>
                       <div className="rounded-md bg-background/80 px-2 py-2">
@@ -260,20 +293,24 @@ export default function RegressionStatsPage() {
                         <p
                           className={cn(
                             "mt-1 font-semibold",
-                            row.gap > 0
-                              ? "text-orange-600"
-                              : "text-emerald-600",
+                            row.gap === null
+                              ? "text-muted-foreground"
+                              : row.gap > 0
+                                ? "text-orange-600"
+                                : "text-emerald-600",
                           )}
                         >
-                          {row.gap > 0
-                            ? `+${row.gap.toFixed(1)}회`
-                            : `${row.gap.toFixed(1)}회`}
+                          {row.gap === null
+                            ? "-"
+                            : row.gap > 0
+                              ? `+${row.gap.toFixed(1)}회`
+                              : `${row.gap.toFixed(1)}회`}
                         </p>
                       </div>
                       <div className="rounded-md bg-background/80 px-2 py-2">
                         <p className="text-muted-foreground">흔들림</p>
                         <p className="mt-1 font-semibold">
-                          {row.std.toFixed(1)}
+                          {row.std !== null ? row.std.toFixed(1) : "-"}
                         </p>
                       </div>
                     </div>

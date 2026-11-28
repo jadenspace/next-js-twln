@@ -9,6 +9,7 @@ import { Label } from "@/shared/ui/label";
 import { Switch } from "@/shared/ui/switch";
 import { cn } from "@/shared/lib/utils";
 import {
+  MAX_PG_INT4,
   MAX_RANGE_SIZE,
   MAX_SEARCH_NUMBERS,
   type LottoSearchQuery,
@@ -77,20 +78,29 @@ export function SearchForm({
   };
 
   const submitRange = () => {
-    const endInput = endText ? Number(endText) : latestDrawNo;
-    if (!endInput) {
+    const trimmedEnd = endText.trim();
+    const trimmedStart = startText.trim();
+
+    const endInput = trimmedEnd !== "" ? Number(trimmedEnd) : latestDrawNo;
+    if (endInput === null || endInput === undefined) {
       setError("종료 회차를 입력해 주세요.");
       return;
     }
-    const startInput = startText
-      ? Number(startText)
-      : Math.max(1, endInput - DEFAULT_RANGE_SIZE + 1);
-    if (
-      !Number.isInteger(startInput) ||
-      !Number.isInteger(endInput) ||
-      startInput < 1
-    ) {
+    if (!Number.isInteger(endInput) || endInput < 1) {
       setError("회차는 1 이상의 정수여야 합니다.");
+      return;
+    }
+
+    const startInput =
+      trimmedStart !== ""
+        ? Number(trimmedStart)
+        : Math.max(1, endInput - DEFAULT_RANGE_SIZE + 1);
+    if (!Number.isInteger(startInput) || startInput < 1) {
+      setError("회차는 1 이상의 정수여야 합니다.");
+      return;
+    }
+    if (startInput > MAX_PG_INT4 || endInput > MAX_PG_INT4) {
+      setError("회차 입력 값이 허용 범위를 초과했습니다.");
       return;
     }
     const [start, end] =

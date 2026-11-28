@@ -82,7 +82,7 @@ export function SimpleRepeatFilter({
             </div>
           </RadioGroup>
           <p className="text-xs text-muted-foreground">
-            연속번호가 없으면 약 22%의 조합이 해당됩니다.
+            연속번호가 없는 조합은 전체 8,145,060개 중 약 47.1%가 해당됩니다.
           </p>
         </div>
 
