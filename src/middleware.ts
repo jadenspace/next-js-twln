@@ -75,6 +75,10 @@ export async function middleware(request: NextRequest) {
     "/lotto/generate",
     "/lotto/generate/random",
     "/lotto/analysis/simulation",
+    "/lotto/stores",
+    "/lotto/qr",
+    "/lotto/tax-calculator",
+    "/community",
     "/privacy",
     "/terms",
     "/refund-policy",
@@ -135,7 +139,8 @@ export async function middleware(request: NextRequest) {
 
       const url = request.nextUrl.clone();
       url.pathname = "/login";
-      url.searchParams.set("callback", pathname);
+      url.search = "";
+      url.searchParams.set("callback", `${pathname}${request.nextUrl.search}`);
       return NextResponse.redirect(url);
     }
   }

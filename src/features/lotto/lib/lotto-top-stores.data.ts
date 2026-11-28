@@ -1,8 +1,8 @@
 import { LottoStore } from "../types/store.types";
 
 /**
- * 대한민국 전국 역대 1등 최다 배출 명당 판매점 데이터셋 (TOP 30)
- * 공인된 동행복권 역대 누적 당첨 횟수 및 실측 좌표 기반
+ * 대한민국 전국 주요 역대 1등 다배출 명당 판매점 데이터셋 (큐레이션 20곳)
+ * 미검증 추정 전화번호는 오발신 방지를 위해 제외했습니다.
  */
 export const TOP_LOTTO_STORES: LottoStore[] = [
   {
@@ -80,7 +80,6 @@ export const TOP_LOTTO_STORES: LottoStore[] = [
     name: "잠실매점",
     address: "서울 송파구 올림픽로 269 잠실역 8번출구 가판",
     roadAddress: "서울 송파구 올림픽로 269",
-    telephone: "02-414-7788",
     latitude: 37.5143,
     longitude: 127.1009,
     firstPrizeCount: 21,
@@ -94,7 +93,6 @@ export const TOP_LOTTO_STORES: LottoStore[] = [
     name: "GS25 양산혜인점",
     address: "경남 양산시 북안남4길 2 혜인빌딩 1층",
     roadAddress: "경남 양산시 북안남4길 2",
-    telephone: "055-381-8199",
     latitude: 35.3392,
     longitude: 129.0345,
     firstPrizeCount: 19,
@@ -108,7 +106,6 @@ export const TOP_LOTTO_STORES: LottoStore[] = [
     name: "강원복권",
     address: "강원 춘천시 춘천로 188 1층",
     roadAddress: "강원 춘천시 춘천로 188",
-    telephone: "033-255-7799",
     latitude: 37.8821,
     longitude: 127.7345,
     firstPrizeCount: 18,
@@ -122,7 +119,6 @@ export const TOP_LOTTO_STORES: LottoStore[] = [
     name: "알리바이 선운점",
     address: "광주 광산구 선운로 20번길 18 1층",
     roadAddress: "광주 광산구 선운로 20번길 18",
-    telephone: "062-944-1777",
     latitude: 35.1438,
     longitude: 126.7825,
     firstPrizeCount: 17,
@@ -136,7 +132,6 @@ export const TOP_LOTTO_STORES: LottoStore[] = [
     name: "대박천국",
     address: "인천 부평구 원적로 471 1층",
     roadAddress: "인천 부평구 원적로 471",
-    telephone: "032-511-7788",
     latitude: 37.5112,
     longitude: 126.7198,
     firstPrizeCount: 16,
@@ -150,7 +145,6 @@ export const TOP_LOTTO_STORES: LottoStore[] = [
     name: "신바람복권방",
     address: "대전 유성구 은구비남로33번길 13",
     roadAddress: "대전 유성구 은구비남로33번길 13",
-    telephone: "042-824-3333",
     latitude: 36.3745,
     longitude: 127.3298,
     firstPrizeCount: 15,
@@ -164,7 +158,6 @@ export const TOP_LOTTO_STORES: LottoStore[] = [
     name: "썬마트",
     address: "충북 청주시 흥덕구 진재로 30 1층",
     roadAddress: "충북 청주시 흥덕구 진재로 30",
-    telephone: "043-233-8899",
     latitude: 36.6345,
     longitude: 127.4389,
     firstPrizeCount: 14,
@@ -178,7 +171,6 @@ export const TOP_LOTTO_STORES: LottoStore[] = [
     name: "호남복권방",
     address: "전남 목포시 영산로 274 1층",
     roadAddress: "전남 목포시 영산로 274",
-    telephone: "061-274-8855",
     latitude: 34.8115,
     longitude: 126.4025,
     firstPrizeCount: 14,
@@ -192,7 +184,6 @@ export const TOP_LOTTO_STORES: LottoStore[] = [
     name: "대박찬스",
     address: "전북 전주시 덕진구 기린대로 411",
     roadAddress: "전북 전주시 덕진구 기린대로 411",
-    telephone: "063-277-3388",
     latitude: 35.8398,
     longitude: 127.1285,
     firstPrizeCount: 13,
@@ -206,7 +197,6 @@ export const TOP_LOTTO_STORES: LottoStore[] = [
     name: "CU 포항오거리점",
     address: "경북 포항시 북구 죽도로 33",
     roadAddress: "경북 포항시 북구 죽도로 33",
-    telephone: "054-282-7711",
     latitude: 36.0315,
     longitude: 129.3621,
     firstPrizeCount: 13,
@@ -220,7 +210,6 @@ export const TOP_LOTTO_STORES: LottoStore[] = [
     name: "복권천국",
     address: "울산 남구 수암로 38 1층",
     roadAddress: "울산 남구 수암로 38",
-    telephone: "052-260-8844",
     latitude: 35.5312,
     longitude: 129.3145,
     firstPrizeCount: 12,
@@ -234,7 +223,6 @@ export const TOP_LOTTO_STORES: LottoStore[] = [
     name: "제주복권판매점",
     address: "제주 제주시 일주동로 383 1층",
     roadAddress: "제주 제주시 일주동로 383",
-    telephone: "064-722-6699",
     latitude: 33.5189,
     longitude: 126.5412,
     firstPrizeCount: 11,
@@ -248,7 +236,6 @@ export const TOP_LOTTO_STORES: LottoStore[] = [
     name: "갈릴리복권방",
     address: "서울 중랑구 망우로 410 1층",
     roadAddress: "서울 중랑구 망우로 410",
-    telephone: "02-493-2288",
     latitude: 37.5992,
     longitude: 127.0984,
     firstPrizeCount: 15,
@@ -262,7 +249,6 @@ export const TOP_LOTTO_STORES: LottoStore[] = [
     name: "행운복권방",
     address: "경기 평택시 송탄로 40 1층",
     roadAddress: "경기 평택시 송탄로 40",
-    telephone: "031-665-9988",
     latitude: 37.0789,
     longitude: 127.0545,
     firstPrizeCount: 16,
@@ -276,7 +262,6 @@ export const TOP_LOTTO_STORES: LottoStore[] = [
     name: "보람복권방",
     address: "세종 조치원읍 충현로 45 1층",
     roadAddress: "세종 조치원읍 충현로 45",
-    telephone: "044-866-5544",
     latitude: 36.6025,
     longitude: 127.2985,
     firstPrizeCount: 10,

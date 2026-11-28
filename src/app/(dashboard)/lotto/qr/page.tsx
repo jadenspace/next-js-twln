@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useCallback, useState } from "react";
 import { PageHeader } from "@/shared/ui/page-header";
 import { Card, CardContent } from "@/shared/ui/card";
 import { QrScannerCamera } from "@/features/lotto/components/qr/qr-scanner-camera";
@@ -9,8 +9,8 @@ import { QrManualInput } from "@/features/lotto/components/qr/qr-manual-input";
 import { QrResultReceipt } from "@/features/lotto/components/qr/qr-result-receipt";
 import { parseLottoQrUrl } from "@/features/lotto/lib/lotto-qr-parser";
 import { checkLottoQrResult } from "@/features/lotto/lib/lotto-qr-checker";
-import { lottoApi, transformLottoData } from "@/features/lotto/api/lotto-api";
-import { QrCheckResult } from "@/features/lotto/types/qr.types";
+import type { LottoDraw } from "@/features/lotto/types";
+import type { QrCheckResult } from "@/features/lotto/types/qr.types";
 import {
   Camera,
   Image as ImageIcon,
@@ -23,20 +23,38 @@ import { cn } from "@/shared/lib/utils";
 
 type ScanTab = "camera" | "upload" | "manual";
 
+interface DrawLookupResponse {
+  status?: "found" | "pending";
+  draw?: LottoDraw | null;
+  error?: string;
+}
+
 export default function LottoQrPage() {
   const [activeTab, setActiveTab] = useState<ScanTab>("camera");
   const [checkResult, setCheckResult] = useState<QrCheckResult | null>(null);
   const [isLoading, setIsLoading] = useState(false);
 
-  const handleQrDetected = async (qrString: string) => {
+  const handleQrDetected = useCallback(async (qrString: string) => {
     setIsLoading(true);
     try {
       // 1. QR 문자열 파싱
       const parsed = parseLottoQrUrl(qrString);
 
-      // 2. 해당 회차 당첨 데이터 조회
-      const apiData = await lottoApi.fetchLottoDraw(parsed.drawNo);
-      const drawData = apiData ? transformLottoData(apiData) : null;
+      // 2. 서버 API 경유 당첨 회차 조회 (브라우저 CORS 차단 방지 및 장애/미추첨 명확 분리)
+      const response = await fetch(`/api/lotto/draw/${parsed.drawNo}`);
+      const payload = (await response
+        .json()
+        .catch(() => ({}))) as DrawLookupResponse;
+
+      if (!response.ok) {
+        throw new Error(
+          payload.error ||
+            "당첨 정보를 조회할 수 없습니다. 잠시 후 다시 시도해주세요.",
+        );
+      }
+
+      const drawData =
+        payload.status === "found" ? (payload.draw ?? null) : null;
 
       // 3. 당첨 결과 판정
       const result = checkLottoQrResult(parsed, drawData);
@@ -51,16 +69,18 @@ export default function LottoQrPage() {
       } else {
         toast("아쉽지만 낙첨되었습니다. 다음 기회에!");
       }
-    } catch (err: any) {
-      toast.error(err.message || "QR 코드 분석에 실패했습니다.");
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error ? err.message : "QR 코드 분석에 실패했습니다.";
+      toast.error(message);
     } finally {
       setIsLoading(false);
     }
-  };
+  }, []);
 
-  const handleReset = () => {
+  const handleReset = useCallback(() => {
     setCheckResult(null);
-  };
+  }, []);
 
   return (
     <div className="py-6 md:py-10 max-w-4xl mx-auto px-4 space-y-8">
@@ -69,14 +89,13 @@ export default function LottoQrPage() {
         description="실물 로또 복권의 QR코드를 카메라로 비추거나 사진을 업로드하여 1초 만에 당첨 결과를 확인하세요."
       />
 
-      {/* 결과 화면이 있을 때 */}
       {checkResult ? (
         <QrResultReceipt result={checkResult} onReset={handleReset} />
       ) : (
         <div className="space-y-6">
-          {/* 입력 모드 탭 셀렉터 */}
           <div className="flex p-1 bg-muted/60 backdrop-blur rounded-xl max-w-md mx-auto border border-border">
             <button
+              type="button"
               onClick={() => setActiveTab("camera")}
               className={cn(
                 "flex-1 flex items-center justify-center gap-2 py-2.5 text-xs md:text-sm font-semibold rounded-lg transition-all",
@@ -89,6 +108,7 @@ export default function LottoQrPage() {
               카메라 스캔
             </button>
             <button
+              type="button"
               onClick={() => setActiveTab("upload")}
               className={cn(
                 "flex-1 flex items-center justify-center gap-2 py-2.5 text-xs md:text-sm font-semibold rounded-lg transition-all",
@@ -101,6 +121,7 @@ export default function LottoQrPage() {
               사진 업로드
             </button>
             <button
+              type="button"
               onClick={() => setActiveTab("manual")}
               className={cn(
                 "flex-1 flex items-center justify-center gap-2 py-2.5 text-xs md:text-sm font-semibold rounded-lg transition-all",
@@ -114,7 +135,6 @@ export default function LottoQrPage() {
             </button>
           </div>
 
-          {/* 메인 스캔 영역 카드 */}
           <Card className="border-border shadow-sm overflow-hidden">
             <CardContent className="p-6 md:p-8">
               {isLoading ? (
@@ -132,16 +152,10 @@ export default function LottoQrPage() {
               ) : (
                 <>
                   {activeTab === "camera" && (
-                    <QrScannerCamera
-                      onScanSuccess={handleQrDetected}
-                      onError={(msg) => console.log("Camera error:", msg)}
-                    />
+                    <QrScannerCamera onScanSuccess={handleQrDetected} />
                   )}
                   {activeTab === "upload" && (
-                    <QrImageUploader
-                      onScanSuccess={handleQrDetected}
-                      onError={(msg) => console.log("Upload error:", msg)}
-                    />
+                    <QrImageUploader onScanSuccess={handleQrDetected} />
                   )}
                   {activeTab === "manual" && (
                     <QrManualInput onSubmit={handleQrDetected} />
@@ -151,7 +165,6 @@ export default function LottoQrPage() {
             </CardContent>
           </Card>
 
-          {/* 사용 안내 팁 */}
           <div className="bg-muted/30 border rounded-xl p-4 text-xs text-muted-foreground space-y-1.5 max-w-xl mx-auto">
             <p className="font-semibold text-foreground flex items-center gap-1.5">
               <QrCode className="w-3.5 h-3.5 text-primary" /> 로또 QR 확인 이용
@@ -159,8 +172,8 @@ export default function LottoQrPage() {
             </p>
             <ul className="list-disc list-inside space-y-1 pl-1 text-[11px]">
               <li>
-                복권 용지 우측 상단의 QR 코드를 프레임 안에 맞추면 자동
-                인식됩니다.
+                복권 용지 우측 상단의 QR 코드를 프레임 안에 맞추면
+                iOS·안드로이드·PC 모두에서 자동 인식됩니다.
               </li>
               <li>
                 빛 반사가 심하거나 구겨진 복권은 사진을 찍어 업로드하시거나 직접

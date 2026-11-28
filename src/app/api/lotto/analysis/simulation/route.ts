@@ -1,23 +1,48 @@
 import { createAdminClient } from "@/shared/lib/supabase/admin";
 import { createClient } from "@/shared/lib/supabase/server";
 import { getKstDayStartIso } from "@/shared/lib/date-utils";
-import { unexpectedErrorResponse } from "@/shared/lib/api/route-error";
+import {
+  supabaseErrorResponse,
+  unexpectedErrorResponse,
+} from "@/shared/lib/api/route-error";
 import { NextRequest, NextResponse } from "next/server";
 import { WinningSimulator } from "@/features/lotto/services/winning-simulator";
 import { validateLottoNumbers } from "@/features/lotto/lib/validate-lotto-numbers";
 import { LottoDraw } from "@/features/lotto/types";
 
+const MAX_INT4 = 2_147_483_647;
+const SIMULATION_SELECT =
+  "drw_no, drw_no_date, drwt_no1, drwt_no2, drwt_no3, drwt_no4, drwt_no5, drwt_no6, bnus_no, first_win_amnt, first_accum_amnt, rnk2_win_amt, rnk3_win_amt, rnk4_win_amt, rnk5_win_amt";
+
+function parseOptionalDrawNo(value: unknown): number | undefined | null {
+  if (value === undefined) return undefined;
+  if (
+    typeof value !== "number" ||
+    !Number.isInteger(value) ||
+    value < 1 ||
+    value > MAX_INT4
+  ) {
+    return null;
+  }
+  return value;
+}
+
 export async function POST(request: NextRequest) {
-  const supabase = await createClient();
-
-  // 사용자 정보 가져오기 (로그인 여부 확인용, 필수 아님)
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
   try {
-    const body = await request.json();
-    const { numbers, drawRange } = body; // [1, 2, 3, 4, 5, 6], { startDraw?: number, endDraw?: number }
+    const supabase = await createClient();
+
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== "object") {
+      return NextResponse.json(
+        { error: "요청 형식이 올바르지 않습니다." },
+        { status: 400 },
+      );
+    }
+
+    const { numbers, drawRange } = body as {
+      numbers?: unknown;
+      drawRange?: { startDraw?: unknown; endDraw?: unknown };
+    };
 
     if (!validateLottoNumbers(numbers)) {
       return NextResponse.json(
@@ -26,7 +51,45 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 3. Fetch Data & Filter by Draw Range with Pagination
+    let startDraw: number | undefined;
+    let endDraw: number | undefined;
+
+    if (drawRange !== undefined && drawRange !== null) {
+      if (typeof drawRange !== "object") {
+        return NextResponse.json(
+          { error: "회차 범위 형식이 올바르지 않습니다." },
+          { status: 400 },
+        );
+      }
+
+      const parsedStart = parseOptionalDrawNo(drawRange.startDraw);
+      const parsedEnd = parseOptionalDrawNo(drawRange.endDraw);
+      if (parsedStart === null || parsedEnd === null) {
+        return NextResponse.json(
+          { error: "회차 범위는 1 이상의 정수여야 합니다." },
+          { status: 400 },
+        );
+      }
+      if (
+        parsedStart !== undefined &&
+        parsedEnd !== undefined &&
+        parsedStart > parsedEnd
+      ) {
+        return NextResponse.json(
+          { error: "시작 회차는 종료 회차보다 작거나 같아야 합니다." },
+          { status: 400 },
+        );
+      }
+      startDraw = parsedStart;
+      endDraw = parsedEnd;
+    }
+
+    // 사용자 정보 조회 (선택)
+    const {
+      data: { user },
+    } = await supabase.auth.getUser().catch(() => ({ data: { user: null } }));
+
+    // 페이지네이션으로 선택 범위 회차 조회 (필요 컬럼만 선택)
     const PAGE_SIZE = 1000;
     const allLottoData: LottoDraw[] = [];
     let offset = 0;
@@ -35,29 +98,27 @@ export async function POST(request: NextRequest) {
     while (hasMore) {
       let query = supabase
         .from("lotto_draws")
-        .select("*")
+        .select(SIMULATION_SELECT)
         .order("drw_no", { ascending: true })
         .range(offset, offset + PAGE_SIZE - 1);
 
-      // 회차 범위 필터링
-      if (
-        drawRange?.startDraw !== undefined &&
-        drawRange?.endDraw !== undefined
-      ) {
-        query = query
-          .gte("drw_no", drawRange.startDraw)
-          .lte("drw_no", drawRange.endDraw);
+      if (startDraw !== undefined) {
+        query = query.gte("drw_no", startDraw);
+      }
+      if (endDraw !== undefined) {
+        query = query.lte("drw_no", endDraw);
       }
 
       const { data: pageData, error: lottoError } = await query;
 
-      if (lottoError) throw new Error("Failed to fetch lotto data");
+      if (lottoError) {
+        return supabaseErrorResponse(lottoError);
+      }
 
       if (!pageData || pageData.length === 0) {
         hasMore = false;
       } else {
         allLottoData.push(...(pageData as LottoDraw[]));
-        // 페이지 크기보다 적게 반환되면 마지막 페이지
         if (pageData.length < PAGE_SIZE) {
           hasMore = false;
         } else {
@@ -73,46 +134,51 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const lottoData = allLottoData;
-
-    // DB 스키마와 타입이 일치하므로 직접 사용
-    const draws: LottoDraw[] = lottoData;
-
-    const simulator = new WinningSimulator(draws);
+    const simulator = new WinningSimulator(allLottoData);
     const result = simulator.simulate(numbers);
 
-    // 로그인한 사용자인 경우에만 결과 저장 및 XP 지급
-    if (user) {
-      const { error: insertError } = await supabase
-        .from("analysis_results")
-        .insert({
-          user_id: user.id,
-          analysis_type: "simulation",
-          input_params: { numbers },
-          result_data: result,
-          points_spent: 0, // 무료로 변경
-        });
-
-      // XP(20)는 KST 기준 하루 첫 시뮬레이션에만 지급한다 (반복 호출 XP 파밍 방지).
-      // 방금 저장한 행을 포함해 오늘 행이 정확히 1개일 때만 지급하므로,
-      // 동시 요청이 겹치면 지급하지 않는 쪽(fail-closed)으로 동작한다.
-      // 카운트는 RLS 영향을 받지 않도록 service_role 로 조회한다.
-      if (!insertError) {
+    // 비핵심 부가 작업(이력 저장·XP 지급)은 실패해도 시뮬레이션 응답을 깨지 않도록 격리
+    if (user && user.email_confirmed_at) {
+      try {
         const adminSupabase = createAdminClient();
-        const { count, error: countError } = await adminSupabase
-          .from("analysis_results")
-          .select("*", { count: "exact", head: true })
+        const { data: approved } = await adminSupabase
+          .from("approved_users")
+          .select("is_active")
           .eq("user_id", user.id)
-          .eq("analysis_type", "simulation")
-          .gte("created_at", getKstDayStartIso());
+          .maybeSingle();
 
-        if (!countError && count === 1) {
-          // add_xp 는 service_role 로만 호출한다.
-          await adminSupabase.rpc("add_xp", {
-            user_uuid: user.id,
-            xp_to_add: 20,
-          });
+        if (!approved || approved.is_active !== false) {
+          const { error: insertError } = await supabase
+            .from("analysis_results")
+            .insert({
+              user_id: user.id,
+              analysis_type: "simulation",
+              input_params: { numbers, drawRange: { startDraw, endDraw } },
+              result_data: result,
+              points_spent: 0,
+            });
+
+          if (!insertError) {
+            const { count, error: countError } = await adminSupabase
+              .from("analysis_results")
+              .select("*", { count: "exact", head: true })
+              .eq("user_id", user.id)
+              .eq("analysis_type", "simulation")
+              .gte("created_at", getKstDayStartIso());
+
+            if (!countError && count === 1) {
+              await adminSupabase.rpc("add_xp", {
+                user_uuid: user.id,
+                xp_to_add: 20,
+              });
+            }
+          }
         }
+      } catch (sideEffectErr) {
+        console.warn(
+          "[api/lotto/analysis/simulation] Non-critical persistence/XP skipped:",
+          sideEffectErr,
+        );
       }
     }
 

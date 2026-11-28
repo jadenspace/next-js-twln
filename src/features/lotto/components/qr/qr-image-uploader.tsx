@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import jsQR from "jsqr";
 import { Button } from "@/shared/ui/button";
 import {
   UploadCloud,
@@ -10,9 +11,38 @@ import {
 } from "lucide-react";
 import { cn } from "@/shared/lib/utils";
 
+interface NativeBarcodeDetector {
+  new (options: { formats: string[] }): {
+    detect(source: ImageBitmapSource): Promise<Array<{ rawValue?: string }>>;
+  };
+}
+
 interface QrImageUploaderProps {
   onScanSuccess: (qrCode: string) => void;
   onError?: (error: string) => void;
+}
+
+function decodeImageWithJsQr(img: HTMLImageElement): string | null {
+  const maxDim = 1600;
+  const scale = Math.min(
+    1,
+    maxDim / Math.max(img.naturalWidth, img.naturalHeight),
+  );
+  const w = Math.max(1, Math.floor(img.naturalWidth * scale));
+  const h = Math.max(1, Math.floor(img.naturalHeight * scale));
+
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) return null;
+
+  ctx.drawImage(img, 0, 0, w, h);
+  const imageData = ctx.getImageData(0, 0, w, h);
+  const decoded = jsQR(imageData.data, w, h, {
+    inversionAttempts: "attemptBoth",
+  });
+  return decoded?.data ?? null;
 }
 
 export function QrImageUploader({
@@ -24,6 +54,15 @@ export function QrImageUploader({
   const [isDragging, setIsDragging] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const previewUrlRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (previewUrlRef.current) {
+        URL.revokeObjectURL(previewUrlRef.current);
+      }
+    };
+  }, []);
 
   const processFile = async (file: File) => {
     if (!file.type.startsWith("image/")) {
@@ -36,37 +75,55 @@ export function QrImageUploader({
     setErrorMessage(null);
     setIsProcessing(true);
 
+    if (previewUrlRef.current) {
+      URL.revokeObjectURL(previewUrlRef.current);
+    }
     const objectUrl = URL.createObjectURL(file);
+    previewUrlRef.current = objectUrl;
     setPreviewUrl(objectUrl);
 
     try {
-      // 1. 이미지 엘리먼트 생성 및 로드
       const img = new Image();
       img.src = objectUrl;
-      await new Promise((resolve, reject) => {
-        img.onload = resolve;
-        img.onerror = reject;
+      await new Promise<void>((resolve, reject) => {
+        img.onload = () => resolve();
+        img.onerror = () => reject(new Error("이미지를 불러올 수 없습니다."));
       });
 
-      // 2. BarcodeDetector 지원 시 디텍팅
-      const win = window as any;
-      if (typeof win.BarcodeDetector === "function") {
-        const detector = new win.BarcodeDetector({ formats: ["qr_code"] });
-        const barcodes = await detector.detect(img);
-        if (barcodes && barcodes.length > 0 && barcodes[0].rawValue) {
-          onScanSuccess(barcodes[0].rawValue);
-          setIsProcessing(false);
-          return;
+      // 1. 네이티브 BarcodeDetector 시도
+      const Detector = (
+        window as unknown as { BarcodeDetector?: NativeBarcodeDetector }
+      ).BarcodeDetector;
+      if (typeof Detector === "function") {
+        try {
+          const detector = new Detector({ formats: ["qr_code"] });
+          const barcodes = await detector.detect(img);
+          const rawValue = barcodes?.[0]?.rawValue;
+          if (rawValue) {
+            onScanSuccess(rawValue);
+            return;
+          }
+        } catch {
+          // 폴백으로 진행
         }
       }
 
-      // BarcodeDetector가 없거나 QR 인식에 실패한 경우
+      // 2. 전 브라우저 호환 jsQR 디코딩 폴백 (iOS Safari, Firefox, 데스크톱 크롬 포함)
+      const jsQrValue = decodeImageWithJsQr(img);
+      if (jsQrValue) {
+        onScanSuccess(jsQrValue);
+        return;
+      }
+
       const fallbackMsg =
         "이미지에서 로또 QR 코드를 인식하지 못했습니다. QR 코드가 선명하고 빛 반사가 없는지 확인해주세요.";
       setErrorMessage(fallbackMsg);
       onError?.(fallbackMsg);
-    } catch (err: any) {
-      const msg = err.message || "이미지 분석 중 오류가 발생했습니다.";
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "이미지 분석 중 오류가 발생했습니다.";
       setErrorMessage(msg);
       onError?.(msg);
     } finally {
@@ -76,8 +133,10 @@ export function QrImageUploader({
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    // 동일 파일 재선택 시에도 onChange가 다시 동작하도록 초기화
+    e.target.value = "";
     if (file) {
-      processFile(file);
+      void processFile(file);
     }
   };
 
@@ -86,7 +145,7 @@ export function QrImageUploader({
     setIsDragging(false);
     const file = e.dataTransfer.files?.[0];
     if (file) {
-      processFile(file);
+      void processFile(file);
     }
   };
 

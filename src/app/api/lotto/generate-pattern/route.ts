@@ -83,7 +83,13 @@ export async function POST(request: NextRequest) {
   }
 
   const deliveredGames = combinations.length;
-  const cost = priceFor(FEATURE, deliveredGames) ?? requestedCost;
+  const cost = priceFor(FEATURE, deliveredGames);
+  if (deliveredGames === 0 || cost === null) {
+    return NextResponse.json(
+      { error: "조건에 맞는 조합을 생성하지 못했습니다." },
+      { status: 422 },
+    );
+  }
 
   const charge = await adjustPoints({
     userId: guard.user.id,
@@ -94,9 +100,15 @@ export async function POST(request: NextRequest) {
   });
 
   if (!charge.ok) {
+    if (charge.reason === "insufficient") {
+      return NextResponse.json({ error: charge.message }, { status: 402 });
+    }
+    if (charge.reason === "conflict") {
+      return NextResponse.json({ error: charge.message }, { status: 409 });
+    }
     return NextResponse.json(
-      { error: charge.message },
-      { status: charge.reason === "insufficient" ? 402 : 409 },
+      { error: "포인트 차감 처리 중 오류가 발생했습니다." },
+      { status: 500 },
     );
   }
 

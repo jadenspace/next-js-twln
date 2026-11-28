@@ -29,16 +29,20 @@ export function StoreListCard({
   isSelected,
   onSelect,
 }: StoreListCardProps) {
-  const handleCopyAddress = (e: React.MouseEvent) => {
+  const handleCopyAddress = async (e: React.MouseEvent) => {
     e.stopPropagation();
-    navigator.clipboard.writeText(store.roadAddress || store.address);
-    toast.success("주소가 클립보드에 복사되었습니다.");
+    try {
+      await navigator.clipboard.writeText(store.roadAddress || store.address);
+      toast.success("주소가 클립보드에 복사되었습니다.");
+    } catch {
+      toast.error("주소 복사에 실패했습니다. 브라우저 권한을 확인해주세요.");
+    }
   };
 
-  // 카카오맵 길찾기 URL (웹 및 모바일 앱 호환)
+  // 카카오맵 길찾기 URL (WGS84 위경도 공식 지원)
   const kakaoMapUrl = `https://map.kakao.com/link/to/${encodeURIComponent(store.name)},${store.latitude},${store.longitude}`;
-  // 네이버 지도 길찾기 URL
-  const naverMapUrl = `https://map.naver.com/v5/directions/-/-/${store.longitude},${store.latitude},${encodeURIComponent(store.name)}/-/car`;
+  // 네이버 지도 검색 URL (웹/모바일 공통 안정 경로 — /v5/directions 는 EPSG:3857 좌표계 요구)
+  const naverMapUrl = `https://map.naver.com/p/search/${encodeURIComponent(`${store.name} ${store.roadAddress || store.address}`)}`;
 
   return (
     <div

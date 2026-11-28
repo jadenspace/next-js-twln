@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { Button } from "@/shared/ui/button";
 import {
   Card,
@@ -17,29 +17,43 @@ import { Loader2, Calculator, X } from "lucide-react";
 import { toast } from "sonner";
 import { lottoApi } from "@/features/lotto/api/lotto-api";
 import { PageHeader } from "@/shared/ui/page-header";
+import { ServiceUnavailableNotice } from "@/shared/components/service-unavailable-notice";
+import {
+  ServiceUnavailableError,
+  isServiceUnavailable,
+} from "@/shared/lib/service-status";
 import { cn } from "@/shared/lib/utils";
 import { getLottoBallColor } from "@/features/lotto/lib/lotto-colors";
+import { formatWon } from "@/features/lotto/lib/format-won";
+import type { SimulationResult } from "@/features/lotto/services/winning-simulator";
+
+const RANKS = [1, 2, 3, 4, 5] as const;
 
 export default function SimulationPage() {
   const [selectedNumbers, setSelectedNumbers] = useState<number[]>([]);
-  const [result, setResult] = useState<any | null>(null);
+  const [result, setResult] = useState<SimulationResult | null>(null);
+  const [serviceUnavailable, setServiceUnavailable] = useState(false);
   const [rangeType, setRangeType] = useState<"all" | "custom">("all");
   const [startDraw, setStartDraw] = useState<string>("");
   const [endDraw, setEndDraw] = useState<string>("");
+  const didInitCustomRangeRef = useRef(false);
 
-  // 최근 회차 조회
   const { data: latestDrawNo } = useQuery({
     queryKey: ["lotto", "latest-draw-no"],
     queryFn: () => lottoApi.getLatestDrawNo(),
+    staleTime: 60 * 60 * 1000,
   });
 
-  // 회차 범위 지정 선택 시 기본값 설정 (1 ~ 최근 회차)
   useEffect(() => {
-    if (rangeType === "custom" && latestDrawNo && latestDrawNo > 0) {
-      if (!startDraw || !endDraw) {
-        setStartDraw("1");
-        setEndDraw(latestDrawNo.toString());
-      }
+    if (
+      rangeType === "custom" &&
+      !didInitCustomRangeRef.current &&
+      latestDrawNo &&
+      latestDrawNo > 0
+    ) {
+      didInitCustomRangeRef.current = true;
+      setStartDraw((prev) => prev || "1");
+      setEndDraw((prev) => prev || latestDrawNo.toString());
     }
   }, [rangeType, latestDrawNo]);
 
@@ -61,22 +75,23 @@ export default function SimulationPage() {
   }, []);
 
   const mutation = useMutation({
-    mutationFn: async () => {
-      // Validation
-      if (selectedNumbers.length !== 6)
+    mutationFn: async (): Promise<{ data: SimulationResult }> => {
+      if (selectedNumbers.length !== 6) {
         throw new Error("6개 번호를 선택해주세요.");
+      }
 
-      // 회차 범위 검증
       let drawRange: { startDraw?: number; endDraw?: number } | undefined;
       if (rangeType === "custom") {
-        const start = startDraw ? parseInt(startDraw) : undefined;
-        const end = endDraw ? parseInt(endDraw) : undefined;
+        const start = startDraw ? parseInt(startDraw, 10) : undefined;
+        const end = endDraw ? parseInt(endDraw, 10) : undefined;
 
         if (start !== undefined && end !== undefined) {
-          if (start < 1 || end < 1)
+          if (start < 1 || end < 1) {
             throw new Error("회차는 1 이상이어야 합니다.");
-          if (start > end)
+          }
+          if (start > end) {
             throw new Error("시작 회차는 종료 회차보다 작거나 같아야 합니다.");
+          }
           drawRange = { startDraw: start, endDraw: end };
         } else if (start !== undefined || end !== undefined) {
           throw new Error("시작 회차와 종료 회차를 모두 입력해주세요.");
@@ -88,21 +103,37 @@ export default function SimulationPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           numbers: selectedNumbers,
-          drawRange: drawRange,
+          drawRange,
         }),
       });
-      if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.error || "Simulation failed");
+
+      if (res.status === 503) {
+        throw new ServiceUnavailableError();
       }
-      return res.json();
+
+      const payload = (await res.json().catch(() => null)) as {
+        data?: SimulationResult;
+        error?: string;
+      } | null;
+
+      if (!res.ok || !payload?.data) {
+        throw new Error(
+          payload?.error || "시뮬레이션 처리 중 오류가 발생했습니다.",
+        );
+      }
+      return { data: payload.data };
     },
-    onSuccess: (data) => {
-      setResult(data.data);
+    onSuccess: (payload) => {
+      setServiceUnavailable(false);
+      setResult(payload.data);
       toast.success("시뮬레이션 완료!");
     },
     onError: (err) => {
-      toast.error(err.message);
+      if (err instanceof ServiceUnavailableError || isServiceUnavailable(err)) {
+        setServiceUnavailable(true);
+        return;
+      }
+      toast.error(err instanceof Error ? err.message : "시뮬레이션 실패");
     },
   });
 
@@ -110,10 +141,15 @@ export default function SimulationPage() {
     <div className="max-w-5xl mx-auto py-6 md:py-10 px-4">
       <PageHeader
         title="당첨 시뮬레이션"
-        description="선택하신 번호로 과거 모든 회차에 응모했다면? 수익률(ROI)과 당첨 내역을 시뮬레이션합니다."
+        description="선택하신 번호로 과거 회차에 매주 1,000원씩 응모했다면? 세전 기준 순수익률(ROI)과 당첨 내역을 시뮬레이션합니다."
       />
 
-      {/* Input Form */}
+      {serviceUnavailable && (
+        <div className="mb-6">
+          <ServiceUnavailableNotice onRetry={() => mutation.mutate()} />
+        </div>
+      )}
+
       <Card className="mb-6 md:mb-8">
         <CardHeader className="pb-4 md:pb-6">
           <CardTitle className="text-base md:text-lg">번호 선택</CardTitle>
@@ -122,7 +158,6 @@ export default function SimulationPage() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          {/* 1~45 번호 그리드 */}
           <div className="md:max-w-[70%] md:mx-auto">
             <div className="grid grid-cols-9 md:grid-cols-10 gap-1.5 md:gap-2">
               {Array.from({ length: 45 }, (_, i) => i + 1).map((num) => {
@@ -130,6 +165,9 @@ export default function SimulationPage() {
                 return (
                   <button
                     key={num}
+                    type="button"
+                    aria-pressed={isSelected}
+                    aria-label={`${num}번 ${isSelected ? "선택 해제" : "선택"}`}
                     onClick={() => handleNumberToggle(num)}
                     className={cn(
                       "aspect-square rounded-full flex items-center justify-center text-xs md:text-sm font-semibold transition-all",
@@ -150,7 +188,6 @@ export default function SimulationPage() {
             </div>
           </div>
 
-          {/* 선택된 번호 표시 - 그리드 아래로 이동 */}
           <div className="mt-8 mb-4">
             <div className="flex items-center justify-between mb-2 h-7">
               <span className="text-sm font-medium text-muted-foreground">
@@ -181,6 +218,7 @@ export default function SimulationPage() {
                   {selectedNumbers.map((num) => (
                     <button
                       key={num}
+                      type="button"
                       onClick={() => handleNumberToggle(num)}
                       className="w-10 h-10 rounded-full flex items-center justify-center text-white font-bold text-sm shadow-md hover:opacity-80 transition-opacity"
                       style={{ backgroundColor: getLottoBallColor(num) }}
@@ -193,7 +231,6 @@ export default function SimulationPage() {
             </div>
           </div>
 
-          {/* 회차 범위 선택 */}
           <div className="mt-6 md:mt-8 space-y-3 md:space-y-4">
             <div>
               <Label className="text-sm md:text-base font-semibold mb-2 md:mb-3 block">
@@ -238,17 +275,15 @@ export default function SimulationPage() {
                   </Label>
                   <Input
                     id="startDraw"
-                    type="number"
+                    type="text"
+                    inputMode="numeric"
                     value={startDraw}
                     onChange={(e) => {
-                      const val = e.target.value;
-                      if (!val || /^\d*$/.test(val)) {
-                        setStartDraw(val);
-                      }
+                      const digits = e.target.value.replace(/[^0-9]/g, "");
+                      setStartDraw(digits);
                     }}
                     className="h-9 md:h-10 md:w-28 text-sm"
                     placeholder="1"
-                    min="1"
                   />
                 </div>
                 <div className="space-y-1.5">
@@ -260,17 +295,15 @@ export default function SimulationPage() {
                   </Label>
                   <Input
                     id="endDraw"
-                    type="number"
+                    type="text"
+                    inputMode="numeric"
                     value={endDraw}
                     onChange={(e) => {
-                      const val = e.target.value;
-                      if (!val || /^\d*$/.test(val)) {
-                        setEndDraw(val);
-                      }
+                      const digits = e.target.value.replace(/[^0-9]/g, "");
+                      setEndDraw(digits);
                     }}
                     className="h-9 md:h-10 md:w-28 text-sm"
-                    placeholder={latestDrawNo?.toString() || "1000"}
-                    min="1"
+                    placeholder={latestDrawNo?.toString() || "최신 회차"}
                   />
                 </div>
               </div>
@@ -301,114 +334,118 @@ export default function SimulationPage() {
 
       {result && (
         <div className="space-y-2.5 md:space-y-6">
-          {/* 요약 통계 - 모바일에서 하나의 카드에 3칸 */}
           <Card>
-            <CardContent className="px-4 md:px-6">
-              <div className="grid grid-cols-3 gap-2 md:gap-6 text-center">
+            <CardContent className="px-4 md:px-6 pt-5">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 md:gap-6 text-center">
                 <div className="space-y-0.5 md:space-y-1">
                   <p className="text-xs md:text-sm text-muted-foreground">
-                    총 투자금
+                    총 투자금 (1,000원/회)
                   </p>
-                  <p className="text-base md:text-2xl font-bold truncate">
-                    {parseFloat((result.totalCost / 10000).toFixed(1))}
-                    <span className="text-sm md:text-base">만원</span>
+                  <p className="text-lg md:text-2xl font-bold break-keep">
+                    {formatWon(result.totalCost)}
                   </p>
-                  <p className="text-xs md:text-xs text-muted-foreground">
-                    {result.totalDraws}회
+                  <p className="text-xs text-muted-foreground">
+                    총 {result.totalDraws.toLocaleString()}회차 (낙첨{" "}
+                    {result.rankCounts.fail.toLocaleString()}회)
                   </p>
                 </div>
                 <div className="space-y-0.5 md:space-y-1">
                   <p className="text-xs md:text-sm text-muted-foreground">
-                    총 당첨금
+                    총 당첨금 (세전 기준)
                   </p>
-                  <p className="text-base md:text-2xl font-bold text-blue-600 truncate">
-                    {result.totalPrize >= 10000
-                      ? `${parseFloat((result.totalPrize / 10000).toFixed(1))}만원`
-                      : `${result.totalPrize.toLocaleString()}원`}
+                  <p className="text-lg md:text-2xl font-bold text-blue-600 break-keep">
+                    {formatWon(result.totalPrize)}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    원금 회수율 {result.recoveryRate.toFixed(1)}%
                   </p>
                 </div>
                 <div className="space-y-0.5 md:space-y-1">
                   <p className="text-xs md:text-sm text-muted-foreground">
-                    수익률
+                    순수익률 (ROI)
                   </p>
                   <p
-                    className={`text-base md:text-2xl font-bold ${result.roi >= 100 ? "text-red-500" : "text-blue-500"}`}
+                    className={cn(
+                      "text-lg md:text-2xl font-bold",
+                      result.roi >= 0 ? "text-red-500" : "text-blue-500",
+                    )}
                   >
+                    {result.roi >= 0 ? "+" : ""}
                     {result.roi.toFixed(1)}%
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    (당첨금 - 투자금) ÷ 투자금
                   </p>
                 </div>
               </div>
             </CardContent>
           </Card>
 
-          {/* 당첨 내역 요약 - 모바일에서 가로 한 줄 */}
           <Card>
-            <CardContent className="px-4 md:px-6">
-              <p className="text-sm md:text-sm font-medium text-muted-foreground mb-2 md:mb-4">
+            <CardContent className="px-4 md:px-6 pt-5">
+              <p className="text-sm font-medium text-muted-foreground mb-2 md:mb-4">
                 당첨 내역
               </p>
               <div className="flex justify-between md:grid md:grid-cols-5 gap-2 md:gap-4">
-                {Object.entries(result.rankCounts).map(([rank, count]: any) => {
-                  if (rank === "fail") return null;
-                  return (
-                    <div
-                      key={rank}
-                      className="flex-1 p-2 md:p-4 bg-secondary/20 rounded-lg text-center"
-                    >
-                      <div className="text-sm md:text-lg font-bold">
-                        {rank}등
-                      </div>
-                      <div className="text-xs md:text-base text-primary font-medium">
-                        {count}회
-                      </div>
+                {RANKS.map((rank) => (
+                  <div
+                    key={rank}
+                    className="flex-1 p-2 md:p-4 bg-secondary/20 rounded-lg text-center"
+                  >
+                    <div className="text-sm md:text-lg font-bold">{rank}등</div>
+                    <div className="text-xs md:text-base text-primary font-medium">
+                      {result.rankCounts[rank]}회
                     </div>
-                  );
-                })}
+                  </div>
+                ))}
               </div>
             </CardContent>
           </Card>
 
-          {/* 주요 당첨 기록 - 모바일에서 컴팩트 테이블 */}
           <Card>
-            <CardContent className="px-4 md:px-6">
-              <p className="text-sm md:text-sm font-medium text-muted-foreground mb-2 md:mb-4">
-                주요 당첨 기록
+            <CardContent className="px-4 md:px-6 pt-5">
+              <p className="text-sm font-medium text-muted-foreground mb-2 md:mb-4">
+                주요 당첨 기록 ({result.history.length}건)
               </p>
-              <div className="max-h-48 md:max-h-96 overflow-auto">
-                <table className="w-full text-sm md:text-sm">
-                  <thead>
-                    <tr className="border-b">
-                      <th className="py-1.5 md:py-2 text-left">회차</th>
-                      <th className="py-1.5 md:py-2 text-left hidden md:table-cell">
-                        날짜
-                      </th>
-                      <th className="py-1.5 md:py-2 text-center">등수</th>
-                      <th className="py-1.5 md:py-2 text-right">당첨금</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {result.history.map((record: any, i: number) => (
-                      <tr
-                        key={i}
-                        className="border-b last:border-0 hover:bg-muted/50"
-                      >
-                        <td className="py-1.5 md:py-2">{record.drwNo}회</td>
-                        <td className="py-1.5 md:py-2 hidden md:table-cell">
-                          {record.date}
-                        </td>
-                        <td className="py-1.5 md:py-2 text-center font-bold">
-                          {record.rank}등
-                        </td>
-                        <td className="py-1.5 md:py-2 text-right">
-                          {record.prize >= 10000
-                            ? `${(record.prize / 10000).toFixed(0)}만`
-                            : `${record.prize.toLocaleString()}원`}
-                        </td>
+              {result.history.length === 0 ? (
+                <div className="py-8 text-center text-sm text-muted-foreground">
+                  선택한 회차 범위에서 5등 이상 당첨 기록이 없습니다.
+                </div>
+              ) : (
+                <div className="max-h-60 md:max-h-96 overflow-auto">
+                  <table className="w-full text-sm">
+                    <thead className="sticky top-0 bg-card">
+                      <tr className="border-b">
+                        <th className="py-1.5 md:py-2 text-left">회차</th>
+                        <th className="py-1.5 md:py-2 text-left hidden md:table-cell">
+                          날짜
+                        </th>
+                        <th className="py-1.5 md:py-2 text-center">등수</th>
+                        <th className="py-1.5 md:py-2 text-right">당첨금</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody>
+                      {result.history.map((record) => (
+                        <tr
+                          key={`${record.drwNo}-${record.rank}`}
+                          className="border-b last:border-0 hover:bg-muted/50"
+                        >
+                          <td className="py-1.5 md:py-2">{record.drwNo}회</td>
+                          <td className="py-1.5 md:py-2 hidden md:table-cell">
+                            {record.date}
+                          </td>
+                          <td className="py-1.5 md:py-2 text-center font-bold">
+                            {record.rank}등
+                          </td>
+                          <td className="py-1.5 md:py-2 text-right font-medium">
+                            {formatWon(record.prize)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </CardContent>
           </Card>
         </div>

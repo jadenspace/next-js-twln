@@ -29,14 +29,16 @@ export function TaxCalculatorInput({
     queryFn: () => lottoApi.getLatestDraw(),
   });
 
+  const MAX_PRIZE_INPUT = 100_000_000_000; // 1,000억 원 상한
+
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const rawVal = e.target.value.replace(/[^0-9]/g, "");
-    const num = rawVal ? parseInt(rawVal, 10) : 0;
+    const num = rawVal ? Math.min(MAX_PRIZE_INPUT, parseInt(rawVal, 10)) : 0;
     onGrossPrizeChange(num);
   };
 
   const handleAddAmount = (amount: number) => {
-    onGrossPrizeChange(grossPrize + amount);
+    onGrossPrizeChange(Math.min(MAX_PRIZE_INPUT, grossPrize + amount));
   };
 
   const handleReset = () => {
@@ -168,17 +170,21 @@ export function TaxCalculatorInput({
       {/* 공동 구매 인원 분할 옵션 */}
       <div className="pt-4 border-t space-y-2">
         <div className="flex justify-between items-center">
-          <Label
-            htmlFor="split-count"
+          <span
+            id="split-count-label"
             className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5"
           >
             <Users className="w-3.5 h-3.5" /> 공동 수령자 분할 (N분의 1)
-          </Label>
+          </span>
           <span className="text-xs font-bold text-foreground">
             {splitCount}명
           </span>
         </div>
-        <div className="flex items-center gap-2">
+        <div
+          role="group"
+          aria-labelledby="split-count-label"
+          className="flex items-center gap-2"
+        >
           {[1, 2, 3, 4, 5].map((cnt) => (
             <Button
               key={cnt}

@@ -262,13 +262,26 @@ async function evaluateGroupsWithJev(
   }
 }
 
+const RECOMMENDATIONS_CACHE_TTL_MS = 30 * 60 * 1000;
+let recommendationsCache: {
+  latestDrawNo: number;
+  expiresAt: number;
+  payload: {
+    groups: RecommendationGroup[];
+    strategy: JevRecommendationStrategy | null;
+    baseDraw: { drawNo: number; drawDate: string } | null;
+  };
+} | null = null;
+
 export async function GET() {
   try {
     const supabase = await createClient();
 
     const { data, error } = await supabase
       .from("lotto_draws")
-      .select("*")
+      .select(
+        "drw_no, drw_no_date, drwt_no1, drwt_no2, drwt_no3, drwt_no4, drwt_no5, drwt_no6, bnus_no",
+      )
       .order("drw_no", { ascending: false })
       .limit(120);
 
@@ -282,8 +295,22 @@ export async function GET() {
       return NextResponse.json({ groups: [], baseDraw: null });
     }
 
-    const recent30 = draws.slice(0, 30);
     const latestDraw = draws[0];
+
+    // 최신 회차가 동일하고 TTL 이내이면 캐시된 결과(Jev AI 포함)를 즉시 반환해 외부 LLM 남용 차단
+    if (
+      recommendationsCache &&
+      recommendationsCache.latestDrawNo === latestDraw.drw_no &&
+      recommendationsCache.expiresAt > Date.now()
+    ) {
+      return NextResponse.json(recommendationsCache.payload, {
+        headers: {
+          "Cache-Control": "public, s-maxage=600, stale-while-revalidate=1800",
+        },
+      });
+    }
+
+    const recent30 = draws.slice(0, 30);
     const latestNumbers = latestDraw ? getMainNumbers(latestDraw) : [];
 
     const recent30Stats = new StatisticsCalculator(
@@ -366,7 +393,7 @@ export async function GET() {
       averagePreviousRegression,
     );
 
-    return NextResponse.json({
+    const payload = {
       groups,
       strategy,
       baseDraw: latestDraw
@@ -375,6 +402,18 @@ export async function GET() {
             drawDate: latestDraw.drw_no_date,
           }
         : null,
+    };
+
+    recommendationsCache = {
+      latestDrawNo: latestDraw.drw_no,
+      expiresAt: Date.now() + RECOMMENDATIONS_CACHE_TTL_MS,
+      payload,
+    };
+
+    return NextResponse.json(payload, {
+      headers: {
+        "Cache-Control": "public, s-maxage=600, stale-while-revalidate=1800",
+      },
     });
   } catch (error) {
     return unexpectedErrorResponse("api/lotto/recommendations", error);

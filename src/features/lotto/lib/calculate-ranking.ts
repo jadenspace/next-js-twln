@@ -16,11 +16,15 @@ export function calculateRanking(
   winningNumbers: number[],
   bonusNumber: number,
 ): LottoRank {
+  // 중복 번호([7,7,7,7,7,7] 등)로 인한 허위 1등 판정을 방지하기 위해 고유 번호만 집계한다.
+  const uniqueNumbers = Array.from(new Set(numbers));
+  const winningSet = new Set(winningNumbers);
+
   // 일치하는 번호 개수 계산
-  const matchCount = numbers.filter((n) => winningNumbers.includes(n)).length;
+  const matchCount = uniqueNumbers.filter((n) => winningSet.has(n)).length;
 
   // 보너스 번호 일치 여부
-  const hasBonusMatch = numbers.includes(bonusNumber);
+  const hasBonusMatch = uniqueNumbers.includes(bonusNumber);
 
   // 등위 판정
   if (matchCount === 6) {

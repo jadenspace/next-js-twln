@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import type * as LeafletNS from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { LottoStore } from "../../types/store.types";
@@ -9,6 +9,8 @@ import { Loader2 } from "lucide-react";
 interface StoreMapViewProps {
   stores: LottoStore[];
   selectedStore: LottoStore | null;
+  selectionSeq?: number;
+  locateSeq?: number;
   onSelectStore: (store: LottoStore) => void;
   userLocation: { lat: number; lng: number } | null;
 }
@@ -16,31 +18,66 @@ interface StoreMapViewProps {
 /** 서울시청 (판매점도 내 위치도 없을 때의 기본 중심) */
 const DEFAULT_CENTER: [number, number] = [37.5665, 126.978];
 
+const PRIMARY_TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+const FALLBACK_TILE_URL =
+  "https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png";
+
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
 export function StoreMapView({
   stores,
   selectedStore,
+  selectionSeq = 0,
+  locateSeq = 0,
   onSelectStore,
   userLocation,
 }: StoreMapViewProps) {
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<LeafletNS.Map | null>(null);
   const markersLayerRef = useRef<LeafletNS.LayerGroup | null>(null);
+  const markersByIdRef = useRef<Map<string, LeafletNS.Marker>>(new Map());
   const userMarkerRef = useRef<LeafletNS.Marker | null>(null);
-  const didAutoCenterRef = useRef(false);
-  // 콜백은 ref 로 들고 있어야 마커를 매번 다시 그리지 않는다.
+  // 모바일에서 지도가 hidden(0x0) 상태일 때 요청된 뷰 이동을 보관했다가
+  // 지도가 실제 크기를 갖는 순간 실행한다.
+  const pendingViewActionRef = useRef<(() => void) | null>(null);
+  const lastHandledLocateSeqRef = useRef(0);
   const onSelectStoreRef = useRef(onSelectStore);
-  onSelectStoreRef.current = onSelectStore;
 
-  // Leaflet 은 window 를 참조하므로 클라이언트에서 동적으로만 불러온다.
+  useEffect(() => {
+    onSelectStoreRef.current = onSelectStore;
+  }, [onSelectStore]);
+
   const [L, setL] = useState<typeof LeafletNS | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
+
+  const runWhenVisible = useCallback((action: () => void) => {
+    const el = mapContainerRef.current;
+    const map = mapInstanceRef.current;
+    if (!el || !map) return;
+
+    if (el.clientWidth > 0 && el.clientHeight > 0) {
+      pendingViewActionRef.current = null;
+      map.invalidateSize({ animate: false });
+      action();
+    } else {
+      pendingViewActionRef.current = action;
+    }
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
     import("leaflet")
       .then((mod) => {
-        if (!cancelled)
+        if (!cancelled) {
           setL(mod.default ?? (mod as unknown as typeof LeafletNS));
+        }
       })
       .catch(() => {
         if (!cancelled) setLoadFailed(true);
@@ -50,11 +87,12 @@ export function StoreMapView({
     };
   }, []);
 
-  // 지도 인스턴스 초기화 (한 번만)
+  // 지도 인스턴스 초기화
   useEffect(() => {
     if (!L || !mapContainerRef.current || mapInstanceRef.current) return;
 
-    const map = L.map(mapContainerRef.current, {
+    const container = mapContainerRef.current;
+    const map = L.map(container, {
       center: DEFAULT_CENTER,
       zoom: 11,
       zoomControl: false,
@@ -62,24 +100,46 @@ export function StoreMapView({
 
     L.control.zoom({ position: "bottomright" }).addTo(map);
 
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    let switchedToFallback = false;
+    const primaryLayer = L.tileLayer(PRIMARY_TILE_URL, {
       maxZoom: 19,
       attribution:
         '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-    }).addTo(map);
+    });
+
+    primaryLayer.on("tileerror", () => {
+      if (switchedToFallback || !mapInstanceRef.current) return;
+      switchedToFallback = true;
+      primaryLayer.remove();
+      L.tileLayer(FALLBACK_TILE_URL, {
+        maxZoom: 19,
+        attribution:
+          '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; CARTO',
+      }).addTo(map);
+    });
+
+    primaryLayer.addTo(map);
 
     markersLayerRef.current = L.layerGroup().addTo(map);
     mapInstanceRef.current = map;
 
-    // 모바일 탭 전환·레이아웃 변경으로 컨테이너 크기가 바뀌면 타일이 깨지므로
-    // 크기 변화를 감지해 다시 계산한다.
+    // 모바일 탭 전환 등 컨테이너 크기가 0 -> 양수로 바뀔 때 크기 재계산 후 보류된 이동 실행
     const observer = new ResizeObserver(() => {
-      map.invalidateSize();
+      if (container.clientWidth > 0 && container.clientHeight > 0) {
+        map.invalidateSize({ animate: false });
+        if (pendingViewActionRef.current) {
+          const action = pendingViewActionRef.current;
+          pendingViewActionRef.current = null;
+          action();
+        }
+      }
     });
-    observer.observe(mapContainerRef.current);
+    observer.observe(container);
 
     return () => {
       observer.disconnect();
+      pendingViewActionRef.current = null;
+      markersByIdRef.current.clear();
       map.remove();
       mapInstanceRef.current = null;
       markersLayerRef.current = null;
@@ -87,7 +147,7 @@ export function StoreMapView({
     };
   }, [L]);
 
-  // 내 위치 마커
+  // 내 위치 마커 표시
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!L || !map) return;
@@ -120,12 +180,14 @@ export function StoreMapView({
       .addTo(map);
   }, [L, userLocation]);
 
-  // 판매점 마커
+  // 판매점 마커 렌더링 및 필터 결과에 맞춰 지도 범위 자동 조정
   useEffect(() => {
     const layer = markersLayerRef.current;
-    if (!L || !layer) return;
+    const map = mapInstanceRef.current;
+    if (!L || !layer || !map) return;
 
     layer.clearLayers();
+    markersByIdRef.current.clear();
 
     stores.forEach((store) => {
       const isTopStore = store.firstPrizeCount >= 20;
@@ -151,10 +213,13 @@ export function StoreMapView({
         }),
       });
 
+      const safeName = escapeHtml(store.name);
+      const safeAddr = escapeHtml(store.roadAddress || store.address);
+
       const popupHtml = `
         <div style="min-width:180px; font-family:sans-serif; padding:4px;">
-          <h4 style="margin:0; font-size:14px; font-weight:bold; color:#111;">${store.name}</h4>
-          <p style="margin:4px 0 8px; font-size:11px; color:#666;">${store.roadAddress || store.address}</p>
+          <h4 style="margin:0; font-size:14px; font-weight:bold; color:#111;">${safeName}</h4>
+          <p style="margin:4px 0 8px; font-size:11px; color:#666;">${safeAddr}</p>
           <div style="display:flex; gap:6px; margin-bottom:8px;">
             <span style="background:#fef3c7; color:#92400e; font-size:11px; font-weight:bold; padding:2px 6px; border-radius:4px;">
               👑 1등 ${store.firstPrizeCount}회
@@ -170,41 +235,55 @@ export function StoreMapView({
       marker.bindPopup(popupHtml);
       marker.on("click", () => onSelectStoreRef.current(store));
       layer.addLayer(marker);
+      markersByIdRef.current.set(store.id, marker);
     });
-  }, [L, stores]);
 
-  // 최초 1회 자동 중심 이동: 내 위치가 있으면 내 위치, 없으면 판매점 전체가 보이게
+    // 필터된 판매점 집합이 바뀌면 지도가 해당 범위를 자연스럽게 보여주도록 조정
+    if (stores.length === 1) {
+      const only = stores[0];
+      runWhenVisible(() => {
+        map.setView([only.latitude, only.longitude], 14, { animate: true });
+      });
+    } else if (stores.length > 1) {
+      const bounds = L.latLngBounds(
+        stores.map((s) => [s.latitude, s.longitude] as [number, number]),
+      );
+      runWhenVisible(() => {
+        map.fitBounds(bounds, { padding: [40, 40], maxZoom: 13 });
+      });
+    }
+  }, [L, stores, runWhenVisible]);
+
+  // "내 위치 찾기" 실행 시 사용자 위치로 이동
   useEffect(() => {
     const map = mapInstanceRef.current;
-    if (!L || !map || didAutoCenterRef.current) return;
-
-    if (userLocation) {
-      map.setView([userLocation.lat, userLocation.lng], 13);
-      didAutoCenterRef.current = true;
+    if (!L || !map || !userLocation) return;
+    if (locateSeq === 0 || locateSeq === lastHandledLocateSeqRef.current) {
       return;
     }
-    if (stores.length > 0) {
-      map.fitBounds(
-        L.latLngBounds(stores.map((s) => [s.latitude, s.longitude])),
-        { padding: [40, 40], maxZoom: 13 },
-      );
-      didAutoCenterRef.current = true;
-    }
-  }, [L, userLocation, stores]);
+    lastHandledLocateSeqRef.current = locateSeq;
 
-  // 선택된 판매점으로 이동
+    runWhenVisible(() => {
+      map.flyTo([userLocation.lat, userLocation.lng], 13, { duration: 0.9 });
+      userMarkerRef.current?.openPopup();
+    });
+  }, [L, userLocation, locateSeq, runWhenVisible]);
+
+  // 리스트/마커에서 판매점 선택 시 이동 및 팝업 오픈
   useEffect(() => {
     const map = mapInstanceRef.current;
-    if (!map || !selectedStore) return;
-    didAutoCenterRef.current = true;
-    map.flyTo([selectedStore.latitude, selectedStore.longitude], 15, {
-      duration: 1.2,
+    if (!L || !map || !selectedStore) return;
+
+    runWhenVisible(() => {
+      map.flyTo([selectedStore.latitude, selectedStore.longitude], 15, {
+        duration: 0.9,
+      });
+      markersByIdRef.current.get(selectedStore.id)?.openPopup();
     });
-  }, [selectedStore]);
+  }, [L, selectedStore, selectionSeq, runWhenVisible]);
 
   return (
     <div className="relative w-full h-[420px] md:h-[580px] bg-muted/40 rounded-2xl overflow-hidden border shadow-sm">
-      {/* 지도 컨테이너: 부모 높이를 그대로 채운다 */}
       <div ref={mapContainerRef} className="absolute inset-0 z-0" />
 
       {(!L || loadFailed) && (
@@ -217,27 +296,27 @@ export function StoreMapView({
             <>
               <Loader2 className="w-8 h-8 text-primary animate-spin" />
               <p className="text-xs font-semibold text-muted-foreground">
-                전국 로또 명당 지도를 불러오는 중입니다...
+                지도를 불러오는 중입니다...
               </p>
             </>
           )}
         </div>
       )}
 
-      {/* 지도 좌측 하단 정보 범례 */}
-      <div className="absolute bottom-3 left-3 z-20 bg-background/90 backdrop-blur-md px-3 py-2 rounded-xl border shadow-md text-[11px] flex items-center gap-3">
+      {/* 우측 상단 범례 */}
+      <div className="absolute top-3 right-3 z-10 bg-background/90 backdrop-blur-md px-3 py-1.5 rounded-xl border shadow-sm text-[11px] font-medium flex items-center gap-3 pointer-events-none">
         <div className="flex items-center gap-1">
           <span className="w-2.5 h-2.5 rounded-full bg-amber-500 inline-block" />
-          <span className="font-semibold text-foreground">1등 20회+ 명당</span>
+          <span className="text-foreground">명당 (20회+)</span>
         </div>
         <div className="flex items-center gap-1">
           <span className="w-2.5 h-2.5 rounded-full bg-red-500 inline-block" />
-          <span className="font-semibold text-foreground">일반 명당</span>
+          <span className="text-foreground">1등 배출</span>
         </div>
         {userLocation && (
           <div className="flex items-center gap-1">
             <span className="w-2.5 h-2.5 rounded-full bg-blue-500 inline-block" />
-            <span className="font-semibold text-foreground">내 위치</span>
+            <span className="text-foreground">내 위치</span>
           </div>
         )}
       </div>

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, useCallback } from "react";
+import React, { useState, useMemo, useCallback } from "react";
 import { PageHeader } from "@/shared/ui/page-header";
 import { StoreFilterBar } from "@/features/lotto/components/store/store-filter-bar";
 import { StoreListCard } from "@/features/lotto/components/store/store-list-card";
@@ -12,7 +12,7 @@ import {
   StoreFilterState,
 } from "@/features/lotto/types/store.types";
 import { toast } from "sonner";
-import { MapPin, Trophy, ListFilter, Map as MapIcon } from "lucide-react";
+import { MapPin, ListFilter, Map as MapIcon } from "lucide-react";
 import { cn } from "@/shared/lib/utils";
 
 export default function LottoStoresPage() {
@@ -28,10 +28,12 @@ export default function LottoStoresPage() {
     lng: number;
   } | null>(null);
   const [isLocating, setIsLocating] = useState(false);
+  const [locateSeq, setLocateSeq] = useState(0);
   const [selectedStore, setSelectedStore] = useState<LottoStore | null>(null);
+  const [selectionSeq, setSelectionSeq] = useState(0);
   const [mobileView, setMobileView] = useState<"list" | "map">("list");
 
-  // 내 GPS 위치 가져오기
+  // 내 GPS 위치 가져오기 (사용자 버튼 클릭 또는 주변 탭 진입 시에만 요청)
   const locateUser = useCallback(() => {
     if (!navigator.geolocation) {
       toast.error("브라우저가 위치 정보를 지원하지 않습니다.");
@@ -45,8 +47,9 @@ export default function LottoStoresPage() {
           lat: pos.coords.latitude,
           lng: pos.coords.longitude,
         });
+        setLocateSeq((n) => n + 1);
         setIsLocating(false);
-        toast.success("현재 위치가 성공적으로 확인되었습니다.");
+        toast.success("현재 위치가 확인되었습니다.");
       },
       (err) => {
         setIsLocating(false);
@@ -59,24 +62,6 @@ export default function LottoStoresPage() {
       },
       { enableHighAccuracy: true, timeout: 10000 },
     );
-  }, []);
-
-  // 마운트 시 위치 권한 자동 요청 시도
-  useEffect(() => {
-    if (navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          setUserLocation({
-            lat: pos.coords.latitude,
-            lng: pos.coords.longitude,
-          });
-        },
-        () => {
-          // 초기 실패는 조용히 무시 (사용자가 직접 버튼 누를 때 알림)
-        },
-        { timeout: 5000 },
-      );
-    }
   }, []);
 
   // 각 판매점에 내 위치 기준 거리 주입
@@ -111,8 +96,12 @@ export default function LottoStoresPage() {
           if (!matchName && !matchAddr && !matchRoad) return false;
         }
 
-        // 2. 지역 필터 (region 모드 또는 지역 선택 시)
-        if (filter.region !== "전체" && store.region !== filter.region) {
+        // 2. 지역 필터 (지역별 검색 모드에서만 적용)
+        if (
+          filter.mode === "region" &&
+          filter.region !== "전체" &&
+          store.region !== filter.region
+        ) {
           return false;
         }
 
@@ -130,27 +119,38 @@ export default function LottoStoresPage() {
         return true;
       })
       .sort((a, b) => {
-        // 정렬: nearby 모드이면 거리순
         if (filter.mode === "nearby" && userLocation) {
           const distA = a.distanceKm ?? 99999;
           const distB = b.distanceKm ?? 99999;
           return distA - distB;
         }
-        // 기본은 1등 배출 횟수 내림차순
         return b.firstPrizeCount - a.firstPrizeCount;
       });
   }, [storesWithDistance, filter, userLocation]);
+
+  const handleSelectStoreFromList = useCallback((store: LottoStore) => {
+    setSelectedStore(store);
+    setSelectionSeq((n) => n + 1);
+    if (typeof window !== "undefined" && window.innerWidth < 1024) {
+      setMobileView("map");
+    }
+  }, []);
+
+  const handleSelectStoreFromMap = useCallback((store: LottoStore) => {
+    setSelectedStore(store);
+  }, []);
 
   return (
     <div className="py-6 md:py-10 max-w-7xl mx-auto px-4 space-y-6">
       <PageHeader
         title="로또 판매점 & 전국 1등 명당 지도"
-        description="역대 1등을 가장 많이 배출한 전설의 로또 명당과 내 주변 판매점을 인터랙티브 지도로 확인하세요."
+        description="역대 1등을 다수 배출한 전국 주요 로또 명당 20곳을 인터랙티브 지도로 확인하세요."
       />
 
       {/* 모바일 지도 / 목록 토글 탭 */}
       <div className="flex lg:hidden bg-muted/60 p-1 rounded-xl border">
         <button
+          type="button"
           onClick={() => setMobileView("list")}
           className={cn(
             "flex-1 py-2 text-xs font-bold rounded-lg flex items-center justify-center gap-1.5 transition-all",
@@ -163,6 +163,7 @@ export default function LottoStoresPage() {
           목록 보기 ({filteredStores.length}개)
         </button>
         <button
+          type="button"
           onClick={() => setMobileView("map")}
           className={cn(
             "flex-1 py-2 text-xs font-bold rounded-lg flex items-center justify-center gap-1.5 transition-all",
@@ -201,7 +202,9 @@ export default function LottoStoresPage() {
             </span>
             <span>
               {filter.mode === "nearby"
-                ? "내 위치 기준 거리순"
+                ? userLocation
+                  ? "내 위치 기준 거리순"
+                  : "1등 배출순 (위치 권한 필요)"
                 : "1등 배출 실적순"}
             </span>
           </div>
@@ -212,10 +215,11 @@ export default function LottoStoresPage() {
               <div className="p-8 text-center border rounded-2xl bg-card space-y-2">
                 <MapPin className="w-8 h-8 text-muted-foreground mx-auto opacity-50" />
                 <h4 className="font-bold text-sm text-foreground">
-                  조건에 맞는 판매점이 없습니다
+                  조건에 맞는 명당 판매점이 없습니다
                 </h4>
                 <p className="text-xs text-muted-foreground">
-                  반경을 넓히거나 다른 지역을 선택해보세요.
+                  현재 주요 명당 20곳 기준으로 제공됩니다. 반경을
+                  &apos;전국&apos;으로 넓히거나 다른 지역을 선택해보세요.
                 </p>
               </div>
             ) : (
@@ -225,30 +229,26 @@ export default function LottoStoresPage() {
                   store={store}
                   rank={filter.mode === "ranking" ? idx + 1 : undefined}
                   isSelected={selectedStore?.id === store.id}
-                  onSelect={(s) => {
-                    setSelectedStore(s);
-                    // 모바일에서는 카드를 누르면 지도로 자동 전환
-                    if (window.innerWidth < 1024) {
-                      setMobileView("map");
-                    }
-                  }}
+                  onSelect={handleSelectStoreFromList}
                 />
               ))
             )}
           </div>
         </div>
 
-        {/* 우측 컬럼: 스티키 인터랙티브 지도 (7 cols) */}
+        {/* 우측 컬럼: 스티키 인터랙티브 지도 (7 cols, 전역 헤더 h-16 아래 배치) */}
         <div
           className={cn(
-            "lg:col-span-7 lg:sticky lg:top-6",
+            "lg:col-span-7 lg:sticky lg:top-20",
             mobileView === "list" ? "hidden lg:block" : "block",
           )}
         >
           <StoreMapView
             stores={filteredStores}
             selectedStore={selectedStore}
-            onSelectStore={setSelectedStore}
+            selectionSeq={selectionSeq}
+            locateSeq={locateSeq}
+            onSelectStore={handleSelectStoreFromMap}
             userLocation={userLocation}
           />
         </div>

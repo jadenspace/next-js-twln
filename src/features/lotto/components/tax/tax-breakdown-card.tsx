@@ -48,13 +48,20 @@ export function TaxBreakdownCard({ calc, splitCount }: TaxBreakdownCardProps) {
 
           {/* 인원 분할 시 1인당 수령액 */}
           {splitCount > 1 && (
-            <div className="mt-4 pt-4 border-t border-white/20 flex justify-between items-center text-xs">
-              <span className="opacity-80">
-                1인당 실수령액 ({splitCount}명 분할)
-              </span>
-              <span className="font-bold text-sm">
-                {formatWon(perPersonNet)} ({formatKoreanCurrency(perPersonNet)})
-              </span>
+            <div className="mt-4 pt-4 border-t border-white/20 space-y-1.5 text-xs">
+              <div className="flex justify-between items-center">
+                <span className="opacity-80">
+                  1인당 실수령액 ({splitCount}명 분할)
+                </span>
+                <span className="font-bold text-sm">
+                  {formatWon(perPersonNet)} (≈{" "}
+                  {formatKoreanCurrency(perPersonNet)})
+                </span>
+              </div>
+              <p className="text-[11px] opacity-80 leading-snug">
+                ※ 대표 1인이 수령 후 계좌이체로 나누면 증여세(10~50%)가 부과될
+                수 있으므로, 농협 방문 시 공동 당첨 수령 등록이 필요합니다.
+              </p>
             </div>
           )}
 
@@ -97,71 +104,72 @@ export function TaxBreakdownCard({ calc, splitCount }: TaxBreakdownCardProps) {
             </span>
           </div>
 
-          {/* 구입비 공제 */}
-          <div className="py-3 flex justify-between items-center">
-            <div className="flex items-center gap-1.5">
-              <span className="text-muted-foreground">복권 구입비용 공제</span>
-              <Badge variant="outline" className="text-[10px] py-0">
-                비용 차감
-              </Badge>
-            </div>
-            <span className="font-medium text-muted-foreground">
-              - {formatWon(calc.ticketCost)}
-            </span>
-          </div>
-
-          {/* 비과세 구간 */}
-          <div className="py-3 flex justify-between items-center">
-            <div className="flex items-center gap-1.5">
-              <span className="text-muted-foreground">
-                비과세 적용 금액 (200만 원 이하)
-              </span>
-              <Badge
-                variant="secondary"
-                className="text-[10px] py-0 text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40"
-              >
-                0% 비과세
-              </Badge>
-            </div>
-            <span className="font-medium text-emerald-600 dark:text-emerald-400">
-              {formatWon(calc.taxFreeAmount)} (세금 0원)
-            </span>
-          </div>
-
-          {/* 22% 구간 */}
-          {calc.bracket22Base > 0 && (
+          {/* 200만 원 이하 비과세 구간 vs 200만 원 초과 전액 과세 구간 */}
+          {calc.grossPrize <= 2_000_000 ? (
             <div className="py-3 flex justify-between items-center">
-              <div>
-                <p className="text-muted-foreground">
-                  22% 과세 구간 (200만 원 초과 ~ 3억 원 이하)
-                </p>
-                <p className="text-[10px] text-muted-foreground/70 mt-0.5">
-                  과세표준: {formatWon(calc.bracket22Base)} (소득세 20% + 지방세
-                  2%)
-                </p>
+              <div className="flex items-center gap-1.5">
+                <span className="text-muted-foreground">
+                  과세최저한 적용 (200만 원 이하)
+                </span>
+                <Badge
+                  variant="secondary"
+                  className="text-[10px] py-0 text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40"
+                >
+                  0% 전액 비과세
+                </Badge>
               </div>
-              <span className="font-semibold text-destructive">
-                - {formatWon(calc.bracket22Tax)}
+              <span className="font-medium text-emerald-600 dark:text-emerald-400">
+                {formatWon(calc.taxFreeAmount)} (세금 0원)
               </span>
             </div>
-          )}
+          ) : (
+            <>
+              <div className="py-3 flex justify-between items-center">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-muted-foreground">
+                    복권 구입비용 공제
+                  </span>
+                  <Badge variant="outline" className="text-[10px] py-0">
+                    필요경비
+                  </Badge>
+                </div>
+                <span className="font-medium text-muted-foreground">
+                  - {formatWon(calc.ticketCost)}
+                </span>
+              </div>
 
-          {/* 33% 구간 */}
-          {calc.bracket33Base > 0 && (
-            <div className="py-3 flex justify-between items-center">
-              <div>
-                <p className="text-muted-foreground">
-                  33% 과세 구간 (3억 원 초과분)
-                </p>
-                <p className="text-[10px] text-muted-foreground/70 mt-0.5">
-                  과세표준: {formatWon(calc.bracket33Base)} (소득세 30% + 지방세
-                  3%)
-                </p>
+              <div className="py-3 flex justify-between items-center">
+                <div>
+                  <p className="text-muted-foreground">
+                    22% 과세 구간 (3억 원 이하 전액)
+                  </p>
+                  <p className="text-[10px] text-muted-foreground/70 mt-0.5">
+                    과세표준: {formatWon(calc.bracket22Base)} (200만 원 초과 시
+                    전액 과세 · 10원 미만 절사)
+                  </p>
+                </div>
+                <span className="font-semibold text-destructive">
+                  - {formatWon(calc.bracket22Tax)}
+                </span>
               </div>
-              <span className="font-semibold text-destructive">
-                - {formatWon(calc.bracket33Tax)}
-              </span>
-            </div>
+
+              {calc.bracket33Base > 0 && (
+                <div className="py-3 flex justify-between items-center">
+                  <div>
+                    <p className="text-muted-foreground">
+                      33% 과세 구간 (3억 원 초과분)
+                    </p>
+                    <p className="text-[10px] text-muted-foreground/70 mt-0.5">
+                      과세표준: {formatWon(calc.bracket33Base)} (소득세 30% +
+                      지방소득세 3%)
+                    </p>
+                  </div>
+                  <span className="font-semibold text-destructive">
+                    - {formatWon(calc.bracket33Tax)}
+                  </span>
+                </div>
+              )}
+            </>
           )}
 
           {/* 세목별 소계 */}

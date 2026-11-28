@@ -109,6 +109,7 @@ export default function ManualPatternAnalysisPage() {
   const [isApplyingAiPreset, setIsApplyingAiPreset] = useState(false);
   const [aiDecisions, setAiDecisions] =
     useState<JevPresetDecisionSummary | null>(null);
+  const [autoSaveWarning, setAutoSaveWarning] = useState<string | null>(null);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -701,7 +702,6 @@ export default function ManualPatternAnalysisPage() {
 
         const generated = (payload.data ?? []) as GeneratedCombination[];
         refreshPoints();
-        toast.success(`${payload.cost} 포인트가 차감되었습니다.`);
 
         setStepData((prev) => ({
           ...prev,
@@ -714,15 +714,17 @@ export default function ManualPatternAnalysisPage() {
             "조건에 맞는 번호를 생성하지 못했습니다. 조건을 완화해 주세요.",
           );
         } else {
+          toast.success(`${payload.cost} 포인트가 차감되었습니다.`);
           setResults(generated);
+          setAutoSaveWarning(null);
           toast(`${generated.length}개의 번호 조합이 생성되었습니다!`, {
             icon: <Sparkles className="w-4 h-4 text-yellow-400" />,
           });
 
-          // 마이페이지에 자동 저장
+          // 마이페이지에 자동 저장 (실패 시 유료 번호 유실 방지를 위해 사용자에게 즉시 경고)
           try {
             const numbersToSave = generated.map((g) => g.numbers);
-            await fetch("/api/lotto/saved-numbers", {
+            const saveRes = await fetch("/api/lotto/saved-numbers", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
@@ -741,8 +743,23 @@ export default function ManualPatternAnalysisPage() {
                 },
               }),
             });
+            if (!saveRes.ok) {
+              const saveErrPayload = (await saveRes
+                .json()
+                .catch(() => ({}))) as { error?: string };
+              const reason =
+                saveErrPayload.error || `HTTP ${saveRes.status} 오류`;
+              setAutoSaveWarning(reason);
+              toast.warning(
+                `자동 저장에 실패했습니다 (${reason}). 화면의 번호를 직접 복사해 보관해주세요.`,
+              );
+            }
           } catch (saveError) {
             console.error("마이페이지 자동 저장 실패:", saveError);
+            setAutoSaveWarning("네트워크 오류로 저장하지 못했습니다.");
+            toast.warning(
+              "마이페이지 자동 저장에 실패했습니다. 화면의 번호를 직접 복사해 보관해주세요.",
+            );
           }
         }
       } catch (error: any) {
@@ -1285,9 +1302,37 @@ export default function ManualPatternAnalysisPage() {
               <Sparkles className="w-5 h-5 text-yellow-400" />
               생성 결과
             </CardTitle>
-            <p className="text-xs text-muted-foreground mt-1">
-              생성된 번호는 마이페이지에 자동 저장되었습니다.
-            </p>
+            {autoSaveWarning ? (
+              <div className="mt-2 rounded-lg border border-amber-300 bg-amber-50/70 dark:bg-amber-950/30 p-3 text-xs text-amber-800 dark:text-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <span>
+                  자동 저장에 실패했습니다 ({autoSaveWarning}). 생성된 번호가
+                  사라지지 않도록 직접 복사해 보관해 주세요.
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="shrink-0 h-7 text-xs"
+                  onClick={() => {
+                    const allText = results
+                      .map((r, i) => `${i + 1}게임: ${r.numbers.join(", ")}`)
+                      .join("\n");
+                    navigator.clipboard
+                      .writeText(allText)
+                      .then(() =>
+                        toast.success("생성된 전체 번호가 복사되었습니다."),
+                      )
+                      .catch(() => toast.error("복사에 실패했습니다."));
+                  }}
+                >
+                  전체 번호 복사
+                </Button>
+              </div>
+            ) : (
+              <p className="text-xs text-muted-foreground mt-1">
+                생성된 번호는 마이페이지에 자동 저장되었습니다.
+              </p>
+            )}
           </CardHeader>
           <CardContent className="space-y-3">
             {results.map((result, idx) => {

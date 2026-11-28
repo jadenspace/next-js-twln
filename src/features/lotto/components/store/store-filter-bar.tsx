@@ -59,7 +59,12 @@ export function StoreFilterBar({
   hasUserLocation,
 }: StoreFilterBarProps) {
   const setMode = (mode: StoreFilterMode) => {
-    onFilterChange({ ...filter, mode });
+    onFilterChange({
+      ...filter,
+      mode,
+      // 지역 모드를 벗어날 때 숨겨진 지역 필터가 남지 않도록 초기화
+      region: mode === "region" ? filter.region : "전체",
+    });
   };
 
   const setRegion = (region: string) => {

@@ -57,7 +57,14 @@ export default function EndingDigitStatsPage() {
   const stats = statsData?.data || null;
 
   const endingDigits = stats ? stats.endingDigit : {};
-  const maxFreq = stats ? Math.max(...Object.values(stats.endingDigit)) : 0;
+  const endingEntries = Object.entries(endingDigits).sort(
+    ([, a], [, b]) => (b as number) - (a as number),
+  );
+  const maxFreq =
+    endingEntries.length > 0
+      ? Math.max(0, ...endingEntries.map(([, v]) => v as number))
+      : 0;
+  const topEndingDigit = endingEntries[0];
 
   return (
     <div className="container mx-auto py-6 md:py-10 px-4 max-w-6xl">
@@ -171,11 +178,7 @@ export default function EndingDigitStatsPage() {
                       가장 많이 나온 끝수
                     </span>
                     <h4 className="text-4xl font-black text-emerald-600">
-                      {
-                        Object.entries(endingDigits).sort(
-                          ([, a], [, b]) => (b as number) - (a as number),
-                        )[0][0]
-                      }
+                      {topEndingDigit ? topEndingDigit[0] : "-"}
                     </h4>
                   </div>
                   <div className="text-right">
@@ -183,12 +186,7 @@ export default function EndingDigitStatsPage() {
                       출현 횟수
                     </span>
                     <h4 className="text-4xl font-black text-emerald-600">
-                      {
-                        Object.entries(endingDigits).sort(
-                          ([, a], [, b]) => (b as number) - (a as number),
-                        )[0][1]
-                      }
-                      회
+                      {topEndingDigit ? topEndingDigit[1] : 0}회
                     </h4>
                   </div>
                 </div>

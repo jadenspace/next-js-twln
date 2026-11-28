@@ -1,31 +1,38 @@
 import { TaxCalculationResult, FunFactItem } from "../types/tax.types";
 
 /**
- * 2023년 개정 소득세법을 반영한 로또 당첨금 세금 및 실수령액 계산기
+ * 2023년 개정 소득세법 제84조 제2호(기타소득 과세최저한) 및 국고금 관리법 제47조 반영
  *
  * [세법 기준]
- * - 비과세 한도: 200만 원 이하 (2023년 1월 1일 이후)
+ * - 과세최저한: 건별 당첨금 200만 원 이하 전액 비과세 (초과 시 200만 원 공제 없이 전액 과세)
  * - 복권 구입비용: 1,000원 필요경비 공제
- * - 200만 원 초과 ~ 3억 원 이하: 22% (소득세 20% + 지방소득세 2%)
- * - 3억 원 초과분: 33% (소득세 30% + 지방소득세 3%)
+ * - 3억 원 이하 과세표준: 22% (소득세 20% + 지방소득세 2%)
+ * - 3억 원 초과 과세표준: 33% (소득세 30% + 지방소득세 3%)
+ * - 원천징수 세액: 소득세·지방소득세 각각 10원 미만 절사
  */
+const MAX_SAFE_PRIZE = 100_000_000_000; // 1,000억 원 입력 상한
+
+function truncateToTenWon(amount: number): number {
+  return Math.floor(amount / 10) * 10;
+}
+
 export function calculateLottoTax(
   grossPrize: number,
   ticketCost = 1000,
 ): TaxCalculationResult {
-  const safeGross = Math.max(0, Math.floor(grossPrize));
-  const safeTicket = Math.min(safeGross, Math.max(0, ticketCost));
+  const safeGross = Math.min(
+    MAX_SAFE_PRIZE,
+    Math.max(0, Math.floor(Number.isFinite(grossPrize) ? grossPrize : 0)),
+  );
+  const safeTicket = Math.min(safeGross, Math.max(0, Math.floor(ticketCost)));
 
-  // 과세 대상 기본 금액
-  const taxableBase = Math.max(0, safeGross - safeTicket);
-
-  // 1. 비과세 판정 (200만 원 이하)
-  if (taxableBase <= 2000000) {
+  // 1. 과세최저한 판정: 건별 총 당첨금이 200만 원 이하이면 전액 비과세
+  if (safeGross <= 2_000_000) {
     return {
       grossPrize: safeGross,
       ticketCost: safeTicket,
-      taxableBase,
-      taxFreeAmount: taxableBase,
+      taxableBase: 0,
+      taxFreeAmount: safeGross,
       bracket22Base: 0,
       bracket22Tax: 0,
       bracket33Base: 0,
@@ -38,27 +45,28 @@ export function calculateLottoTax(
     };
   }
 
-  // 2. 200만 원 초과 ~ 3억 원 이하 구간 계산
-  const taxFreeAmount = 2000000;
+  // 2. 200만 원 초과 시: 구입비용(1,000원)만 공제한 전체 과세표준에 세율 적용
+  const taxableBase = Math.max(0, safeGross - safeTicket);
+  const taxFreeAmount = 0;
   let bracket22Base = 0;
   let bracket33Base = 0;
 
-  if (taxableBase <= 300000000) {
-    bracket22Base = taxableBase - taxFreeAmount;
+  if (taxableBase <= 300_000_000) {
+    bracket22Base = taxableBase;
     bracket33Base = 0;
   } else {
-    bracket22Base = 300000000 - taxFreeAmount; // 2억 9,800만 원
-    bracket33Base = taxableBase - 300000000;
+    bracket22Base = 300_000_000;
+    bracket33Base = taxableBase - 300_000_000;
   }
 
-  // 22% 세율 적용 (소득세 20% + 지방세 2%)
-  const bracket22IncomeTax = Math.floor(bracket22Base * 0.2);
-  const bracket22LocalTax = Math.floor(bracket22IncomeTax * 0.1);
+  // 22% 세율 적용 (소득세 20% + 지방소득세 2%, 각 10원 미만 절사)
+  const bracket22IncomeTax = truncateToTenWon(bracket22Base * 0.2);
+  const bracket22LocalTax = truncateToTenWon(bracket22IncomeTax * 0.1);
   const bracket22Tax = bracket22IncomeTax + bracket22LocalTax;
 
-  // 33% 세율 적용 (소득세 30% + 지방세 3%)
-  const bracket33IncomeTax = Math.floor(bracket33Base * 0.3);
-  const bracket33LocalTax = Math.floor(bracket33IncomeTax * 0.1);
+  // 33% 세율 적용 (소득세 30% + 지방소득세 3%, 각 10원 미만 절사)
+  const bracket33IncomeTax = truncateToTenWon(bracket33Base * 0.3);
+  const bracket33LocalTax = truncateToTenWon(bracket33IncomeTax * 0.1);
   const bracket33Tax = bracket33IncomeTax + bracket33LocalTax;
 
   // 총 세금 계산

@@ -153,18 +153,21 @@ export function QrResultReceipt({ result, onReset }: QrResultReceiptProps) {
                   <div className="flex items-center gap-1 sm:gap-1.5">
                     {game.numbers.map((num) => {
                       const isMatched = game.matchedNumbers.includes(num);
-                      const isBonusMatched =
-                        game.bonusMatched && num === result.bonusNumber;
+                      // 보너스 볼은 2등(본번호 5개 + 보너스 일치)일 때만 당첨 하이라이트
+                      const isSecondPrizeBonus =
+                        game.rank === 2 &&
+                        game.bonusMatched &&
+                        num === result.bonusNumber;
 
                       return (
                         <LotteryBall
                           key={num}
                           number={num}
                           size="sm"
-                          highlighted={isMatched || isBonusMatched}
+                          highlighted={isMatched || isSecondPrizeBonus}
                           dimmed={
                             !isMatched &&
-                            !isBonusMatched &&
+                            !isSecondPrizeBonus &&
                             !result.isDrawPending
                           }
                         />
@@ -205,8 +208,8 @@ export function QrResultReceipt({ result, onReset }: QrResultReceiptProps) {
                 {result.isDrawPending
                   ? "추첨 대기"
                   : result.totalPrize > 0
-                    ? `${result.totalPrize.toLocaleString()} 원`
-                    : "0 원"}
+                    ? formatWon(result.totalPrize)
+                    : "0원"}
               </p>
             </div>
           </div>
@@ -215,14 +218,19 @@ export function QrResultReceipt({ result, onReset }: QrResultReceiptProps) {
 
       {/* 액션 버튼 그룹 */}
       <div className="flex flex-col sm:flex-row gap-3">
-        {/* 당첨금이 있는 경우 세금 계산기 바로가기 */}
+        {/* 당첨금이 있는 경우 세금 계산기 바로가기 (건별 과세 원칙: 최고 당첨 게임 금액 기준) */}
         {isWinner && result.totalPrize > 0 && (
           <Link
-            href={`/lotto/tax-calculator?amount=${result.totalPrize}`}
+            href={`/lotto/tax-calculator?amount=${Math.max(
+              ...result.games.map((g) => g.prizeAmount),
+            )}`}
             className="flex-1"
           >
             <Button className="w-full gap-2 font-bold bg-gradient-to-r from-amber-500 to-primary hover:opacity-90 text-white">
-              <Calculator className="w-4 h-4" /> 실수령액(세금) 계산하기
+              <Calculator className="w-4 h-4" />
+              {result.winningGamesCount > 1
+                ? "최고 당첨 게임 세금 계산"
+                : "실수령액(세금) 계산하기"}
               <ArrowRight className="w-4 h-4" />
             </Button>
           </Link>

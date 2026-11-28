@@ -2,7 +2,10 @@ import { requireVerifiedUser } from "@/shared/lib/auth/guards";
 import { choice, getJevClient, noul, score } from "@/shared/lib/ai/jev";
 import { createAdminClient } from "@/shared/lib/supabase/admin";
 import { createClient } from "@/shared/lib/supabase/server";
-import { unexpectedErrorResponse } from "@/shared/lib/api/route-error";
+import {
+  supabaseErrorResponse,
+  unexpectedErrorResponse,
+} from "@/shared/lib/api/route-error";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { NextRequest, NextResponse } from "next/server";
 import { StatisticsCalculator } from "@/features/lotto/services/statistics-calculator";
@@ -13,6 +16,27 @@ import {
   StatsAnomalyKey,
   StatsStrategyKey,
 } from "@/features/lotto/types";
+
+const STATS_SELECT =
+  "drw_no, drw_no_date, drwt_no1, drwt_no2, drwt_no3, drwt_no4, drwt_no5, drwt_no6, bnus_no";
+const JEV_CACHE_TTL_MS = 30 * 60 * 1000;
+const jevInsightCache = new Map<
+  string,
+  { value: JevStatsInsight | null; expiresAt: number }
+>();
+
+function parseOptionalPositiveInt(val: unknown): number | undefined | null {
+  if (val === undefined || val === null) return undefined;
+  if (
+    typeof val !== "number" ||
+    !Number.isInteger(val) ||
+    val < 1 ||
+    val > 100_000
+  ) {
+    return null;
+  }
+  return val;
+}
 
 const ANOMALY_META: Record<
   StatsAnomalyKey,
@@ -214,8 +238,34 @@ async function evaluateStatsWithJev(
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json().catch(() => ({}));
-    const { startDraw, endDraw, limit, includeBonus, style = "basic" } = body;
+    const {
+      startDraw: rawStart,
+      endDraw: rawEnd,
+      limit: rawLimit,
+      includeBonus,
+      style = "basic",
+    } = body as Record<string, unknown>;
     const isAdvanced = style === "advanced";
+
+    const startDraw = parseOptionalPositiveInt(rawStart);
+    const endDraw = parseOptionalPositiveInt(rawEnd);
+    const limit = parseOptionalPositiveInt(rawLimit);
+    if (startDraw === null || endDraw === null || limit === null) {
+      return NextResponse.json(
+        { error: "회차 및 조회 개수 조건은 1 이상의 정수여야 합니다." },
+        { status: 400 },
+      );
+    }
+    if (
+      startDraw !== undefined &&
+      endDraw !== undefined &&
+      startDraw > endDraw
+    ) {
+      return NextResponse.json(
+        { error: "시작 회차는 종료 회차보다 작거나 같아야 합니다." },
+        { status: 400 },
+      );
+    }
 
     // 1. Authenticate — 기본 통계는 누구나, 심화 통계(유료)는 인증된 회원만.
     //    정지된 계정은 가드가 403 으로 막는다.
@@ -228,17 +278,25 @@ export async function POST(request: NextRequest) {
       supabase = guard.supabase;
     } else {
       supabase = await createClient();
+      const { data: authData } = await supabase.auth
+        .getUser()
+        .catch(() => ({ data: { user: null } }));
+      user = authData.user;
     }
 
-    const currentCost = isAdvanced ? 200 : 0; // Basic stats are free now as per "전부 접근 가능"
+    const currentCost = isAdvanced ? 200 : 0;
 
     // 2. Check Point balance (only if cost > 0)
     if (user && currentCost > 0) {
-      const { data: userPoints } = await supabase
+      const { data: userPoints, error: pointsError } = await supabase
         .from("user_points")
         .select("balance, total_spent")
         .eq("user_id", user.id)
         .maybeSingle();
+
+      if (pointsError) {
+        return supabaseErrorResponse(pointsError);
+      }
 
       if (!userPoints || userPoints.balance < currentCost) {
         return NextResponse.json(
@@ -249,14 +307,12 @@ export async function POST(request: NextRequest) {
     }
 
     // 3. Perform Analysis
-    // Fetch lotto data with filters
     let draws: LottoDraw[] = [];
 
     const PAGE_SIZE = 1000;
     const needsPagination = !limit || limit > PAGE_SIZE;
 
     if (needsPagination) {
-      // limit이 없거나 1000보다 큰 경우 페이지네이션으로 데이터 가져오기
       const allLottoData: LottoDraw[] = [];
       let offset = 0;
       let hasMore = true;
@@ -268,7 +324,7 @@ export async function POST(request: NextRequest) {
 
         let query = supabase
           .from("lotto_draws")
-          .select("*")
+          .select(STATS_SELECT)
           .order("drw_no", { ascending: false })
           .range(offset, offset + currentPageSize - 1);
 
@@ -278,14 +334,13 @@ export async function POST(request: NextRequest) {
         const { data: pageData, error: lottoError } = await query;
 
         if (lottoError) {
-          throw new Error("Failed to fetch lotto data");
+          return supabaseErrorResponse(lottoError);
         }
 
         if (!pageData || pageData.length === 0) {
           hasMore = false;
         } else {
           allLottoData.push(...(pageData as LottoDraw[]));
-          // 목표 limit에 도달했거나 페이지 크기보다 적게 반환되면 마지막 페이지
           if (
             allLottoData.length >= targetLimit ||
             pageData.length < currentPageSize
@@ -297,11 +352,9 @@ export async function POST(request: NextRequest) {
         }
       }
 
-      // limit이 있는 경우 정확히 limit만큼만 반환
       draws = limit ? allLottoData.slice(0, limit) : allLottoData;
     } else {
-      // limit이 1000 이하인 경우 일반 쿼리 사용
-      let query = supabase.from("lotto_draws").select("*");
+      let query = supabase.from("lotto_draws").select(STATS_SELECT);
 
       if (startDraw) query = query.gte("drw_no", startDraw);
       if (endDraw) query = query.lte("drw_no", endDraw);
@@ -309,19 +362,48 @@ export async function POST(request: NextRequest) {
 
       const { data: lottoData, error: lottoError } = await query;
 
-      if (lottoError || !lottoData) {
-        throw new Error("Failed to fetch lotto data");
+      if (lottoError) {
+        return supabaseErrorResponse(lottoError);
       }
 
-      draws = lottoData;
+      draws = (lottoData ?? []) as LottoDraw[];
     }
+
+    // 선택한 회차 범위에 데이터가 없으면 포인트 차감 없이 400 반환 (빈 객체 크래시 및 200P 오차감 방지)
+    if (draws.length === 0) {
+      return NextResponse.json(
+        { error: "선택한 회차 범위에 통계 데이터가 없습니다." },
+        { status: 400 },
+      );
+    }
+
     const calculator = new StatisticsCalculator(draws);
 
     const result = isAdvanced
       ? calculator.calculateAdvancedStats(includeBonus === true)
       : calculator.calculateBasicStats(includeBonus === true);
 
-    result.jevInsight = await evaluateStatsWithJev(draws, result);
+    // 외부 유료 Jev AI 호출은 캐시(30분) 및 로그인 사용자 기준으로 제한해 비인증 남용을 차단한다.
+    const latestNo = draws[0]?.drw_no ?? 0;
+    const earliestNo = draws[draws.length - 1]?.drw_no ?? 0;
+    const cacheKey = `${latestNo}:${earliestNo}:${draws.length}:${includeBonus === true ? 1 : 0}`;
+    const cachedJev = jevInsightCache.get(cacheKey);
+    if (cachedJev && cachedJev.expiresAt > Date.now()) {
+      result.jevInsight = cachedJev.value;
+    } else if (user) {
+      const insight = await evaluateStatsWithJev(draws, result);
+      if (jevInsightCache.size >= 64) {
+        const oldestKey = jevInsightCache.keys().next().value;
+        if (oldestKey) jevInsightCache.delete(oldestKey);
+      }
+      jevInsightCache.set(cacheKey, {
+        value: insight,
+        expiresAt: Date.now() + JEV_CACHE_TTL_MS,
+      });
+      result.jevInsight = insight;
+    } else {
+      result.jevInsight = null;
+    }
 
     // 4. Deduct Points via RPC (if user is logged in and there is a cost)
     if (user && currentCost > 0) {
