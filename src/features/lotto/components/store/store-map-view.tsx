@@ -8,6 +8,7 @@ import {
   type KakaoMapInstance,
   type KakaoMapsNamespace,
 } from "../../lib/kakao-map-loader";
+import { calculateHaversineDistance } from "../../lib/geo-distance";
 import { Loader2, Search } from "lucide-react";
 
 interface StoreMapViewProps {
@@ -15,12 +16,24 @@ interface StoreMapViewProps {
   selectedStore: LottoStore | null;
   selectionSeq?: number;
   locateSeq?: number;
+  /** 전국 순위·지역 필터 전환 등 명시적 전체 범위 맞춤이 필요할 때만 증가 */
+  fitBoundsSeq?: number;
   onSelectStore: (store: LottoStore) => void;
   userLocation: { lat: number; lng: number } | null;
+  /** 역·동 검색으로 지정한 기준 좌표 (showOnMap !== false 일 때 지도에 파란 핀 표시) */
+  searchAnchor?: {
+    lat: number;
+    lng: number;
+    label: string;
+    showOnMap?: boolean;
+  } | null;
   /** 카카오맵 SDK 초기화 완료 콜백 (주변 판매점 실시간 검색용) */
   onSdkReady?: (kakaoMaps: KakaoMapsNamespace) => void;
-  /** 지도 현재 중심 좌표로 실시간 판매점 검색 요청 */
-  onSearchMapCenter?: (center: { lat: number; lng: number }) => void;
+  /** 지도 현재 중심 좌표 및 화면 반경(km)으로 실시간 판매점 검색 요청 */
+  onSearchMapCenter?: (
+    center: { lat: number; lng: number },
+    visibleRadiusKm?: number,
+  ) => void;
   isSearchingArea?: boolean;
 }
 
@@ -150,8 +163,10 @@ export function StoreMapView({
   selectedStore,
   selectionSeq = 0,
   locateSeq = 0,
+  fitBoundsSeq = 0,
   onSelectStore,
   userLocation,
+  searchAnchor = null,
   onSdkReady,
   onSearchMapCenter,
   isSearchingArea = false,
@@ -161,9 +176,13 @@ export function StoreMapView({
   const storeOverlaysRef = useRef<KakaoCustomOverlayInstance[]>([]);
   const popupOverlayRef = useRef<KakaoCustomOverlayInstance | null>(null);
   const userOverlayRef = useRef<KakaoCustomOverlayInstance | null>(null);
+  const anchorOverlayRef = useRef<KakaoCustomOverlayInstance | null>(null);
   // 모바일 hidden(0x0) -> visible 전환 시 보류된 뷰 이동을 실행
   const pendingViewActionRef = useRef<(() => void) | null>(null);
+  const hasInitialFitRef = useRef(false);
+  const lastHandledFitBoundsSeqRef = useRef(0);
   const lastHandledLocateSeqRef = useRef(0);
+  const lastHandledSelectionSeqRef = useRef(0);
   const onSelectStoreRef = useRef(onSelectStore);
   const onSdkReadyRef = useRef(onSdkReady);
 
@@ -292,9 +311,43 @@ export function StoreMapView({
       storeOverlaysRef.current = [];
       userOverlayRef.current?.setMap(null);
       userOverlayRef.current = null;
+      anchorOverlayRef.current?.setMap(null);
+      anchorOverlayRef.current = null;
       mapInstanceRef.current = null;
     };
   }, [kakaoMaps, closePopup]);
+
+  // 역·동 기준 위치 마커 표시
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!kakaoMaps || !map) return;
+
+    if (anchorOverlayRef.current) {
+      anchorOverlayRef.current.setMap(null);
+      anchorOverlayRef.current = null;
+    }
+    if (!searchAnchor || searchAnchor.showOnMap === false) return;
+
+    const safeLabel = escapeHtml(searchAnchor.label);
+    const anchorHtml = `
+      <div style="display:flex; flex-direction:column; align-items:center; pointer-events:none;">
+        <div style="background:#1d4ed8; color:#ffffff; padding:3px 8px; border-radius:999px; font-size:11px; font-weight:800; border:2px solid #ffffff; box-shadow:0 3px 10px rgba(0,0,0,0.35); white-space:nowrap;">
+          📍 ${safeLabel}
+        </div>
+        <div style="width:10px; height:10px; background:#2563eb; border:2px solid #ffffff; border-radius:50%; margin-top:2px; box-shadow:0 2px 5px rgba(0,0,0,0.3);"></div>
+      </div>
+    `;
+
+    const overlay = new kakaoMaps.CustomOverlay({
+      position: new kakaoMaps.LatLng(searchAnchor.lat, searchAnchor.lng),
+      content: anchorHtml,
+      xAnchor: 0.5,
+      yAnchor: 1,
+      zIndex: 45,
+    });
+    overlay.setMap(map);
+    anchorOverlayRef.current = overlay;
+  }, [kakaoMaps, searchAnchor]);
 
   // 내 위치 마커 표시
   useEffect(() => {
@@ -355,10 +408,27 @@ export function StoreMapView({
     });
   }, [kakaoMaps, stores, selectedStore?.id, openPopupForStore]);
 
-  // 필터된 판매점 목록이 바뀔 때 지도 범위 자동 맞춤
+  // 최초 1회 로드 및 전국 순위·지역 필터 전환 시에만 명시적으로 지도 범위 자동 맞춤
+  // ("현 지도에서 검색"·역/동 검색·내 위치 이동 후에는 사용자가 맞춘 위치/줌을 절대 초기화하지 않음)
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!kakaoMaps || !map) return;
+
+    const shouldInitialFit = !hasInitialFitRef.current && stores.length > 0;
+    const shouldExplicitFit =
+      fitBoundsSeq > 0 && fitBoundsSeq !== lastHandledFitBoundsSeqRef.current;
+
+    if (!shouldInitialFit && !shouldExplicitFit) {
+      return;
+    }
+
+    if (shouldInitialFit) {
+      hasInitialFitRef.current = true;
+    }
+    if (shouldExplicitFit) {
+      lastHandledFitBoundsSeqRef.current = fitBoundsSeq;
+    }
+
     if (stores.length === 0) return;
 
     if (stores.length === 1) {
@@ -374,34 +444,46 @@ export function StoreMapView({
     stores.forEach((s) =>
       bounds.extend(new kakaoMaps.LatLng(s.latitude, s.longitude)),
     );
-    if (userLocation && stores.some((s) => s.isRealtimePlace)) {
-      bounds.extend(new kakaoMaps.LatLng(userLocation.lat, userLocation.lng));
-    }
 
     runWhenVisible(() => {
       map.setBounds(bounds, 56, 56, 56, 56);
     });
-  }, [kakaoMaps, stores, userLocation, runWhenVisible]);
+  }, [kakaoMaps, stores, fitBoundsSeq, runWhenVisible]);
 
-  // "내 위치 찾기" 실행 시 사용자 위치로 이동
+  // "내 위치 찾기" 또는 "역·동 장소 검색" 실행 시 해당 중심 좌표로 즉시 이동
   useEffect(() => {
     const map = mapInstanceRef.current;
-    if (!kakaoMaps || !map || !userLocation) return;
+    const focus = searchAnchor ?? userLocation;
+    if (!kakaoMaps || !map || !focus) return;
     if (locateSeq === 0 || locateSeq === lastHandledLocateSeqRef.current) {
       return;
     }
     lastHandledLocateSeqRef.current = locateSeq;
+    hasInitialFitRef.current = true;
 
     runWhenVisible(() => {
+      map.setCenter(new kakaoMaps.LatLng(focus.lat, focus.lng));
       map.setLevel(5);
-      map.panTo(new kakaoMaps.LatLng(userLocation.lat, userLocation.lng));
     });
-  }, [kakaoMaps, userLocation, locateSeq, runWhenVisible]);
+  }, [kakaoMaps, searchAnchor, userLocation, locateSeq, runWhenVisible]);
 
-  // 리스트/마커에서 판매점 선택 시 이동 및 팝업 오픈
+  // 좌측 리스트에서 판매점 선택 시 이동 및 팝업 오픈 (지도 위 핀 직접 클릭 시에는 줌/위치 유지)
   useEffect(() => {
     const map = mapInstanceRef.current;
-    if (!kakaoMaps || !map || !selectedStore) return;
+    if (!kakaoMaps || !map) return;
+
+    if (!selectedStore) {
+      closePopup();
+      return;
+    }
+
+    if (
+      selectionSeq === 0 ||
+      selectionSeq === lastHandledSelectionSeqRef.current
+    ) {
+      return;
+    }
+    lastHandledSelectionSeqRef.current = selectionSeq;
 
     runWhenVisible(() => {
       if (map.getLevel() > 4) {
@@ -418,13 +500,33 @@ export function StoreMapView({
     selectionSeq,
     runWhenVisible,
     openPopupForStore,
+    closePopup,
   ]);
 
   const handleSearchCurrentArea = () => {
     const map = mapInstanceRef.current;
     if (!map || !onSearchMapCenter) return;
     const center = map.getCenter();
-    onSearchMapCenter({ lat: center.getLat(), lng: center.getLng() });
+    const centerCoords = { lat: center.getLat(), lng: center.getLng() };
+
+    let visibleRadiusKm: number | undefined;
+    if (typeof map.getBounds === "function") {
+      const bounds = map.getBounds();
+      const ne = bounds?.getNorthEast?.();
+      if (ne) {
+        const halfDiagKm = calculateHaversineDistance(
+          centerCoords.lat,
+          centerCoords.lng,
+          ne.getLat(),
+          ne.getLng(),
+        );
+        if (Number.isFinite(halfDiagKm) && halfDiagKm > 0) {
+          visibleRadiusKm = Math.min(20, Math.max(0.8, halfDiagKm));
+        }
+      }
+    }
+
+    onSearchMapCenter(centerCoords, visibleRadiusKm);
   };
 
   return (

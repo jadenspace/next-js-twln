@@ -8,6 +8,8 @@ export interface KakaoLatLng {
 
 export interface KakaoLatLngBounds {
   extend(latlng: KakaoLatLng): void;
+  getSouthWest(): KakaoLatLng;
+  getNorthEast(): KakaoLatLng;
 }
 
 export interface KakaoMapInstance {
@@ -16,6 +18,7 @@ export interface KakaoMapInstance {
   setLevel(level: number, options?: { animate?: boolean }): void;
   getLevel(): number;
   getCenter(): KakaoLatLng;
+  getBounds(): KakaoLatLngBounds;
   setBounds(
     bounds: KakaoLatLngBounds,
     paddingTop?: number,
@@ -235,6 +238,51 @@ function extractRegionFromAddress(address: string): string {
     }
   }
   return "기타";
+}
+
+/**
+ * 카카오맵 Places API 로 역·동·지명·주소의 대표 좌표를 조회한다.
+ * (PC 브라우저 IP 기반 위치 추정 오차를 보완하기 위한 기준 위치 설정용)
+ */
+export function searchPlaceLocation(
+  kakaoMaps: KakaoMapsNamespace,
+  query: string,
+): Promise<{ lat: number; lng: number; label: string } | null> {
+  return new Promise((resolve) => {
+    const trimmed = query.trim();
+    if (!trimmed || !kakaoMaps.services?.Places) {
+      resolve(null);
+      return;
+    }
+
+    const places = new kakaoMaps.services.Places();
+    places.keywordSearch(
+      trimmed,
+      (docs, status) => {
+        if (
+          status !== kakaoMaps.services.Status.OK ||
+          !Array.isArray(docs) ||
+          docs.length === 0
+        ) {
+          resolve(null);
+          return;
+        }
+        const top = docs[0];
+        const lat = Number(top.y);
+        const lng = Number(top.x);
+        if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+          resolve(null);
+          return;
+        }
+        resolve({
+          lat,
+          lng,
+          label: top.place_name || trimmed,
+        });
+      },
+      { size: 1 },
+    );
+  });
 }
 
 /**
