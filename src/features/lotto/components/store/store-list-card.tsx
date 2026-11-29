@@ -104,22 +104,34 @@ export function StoreListCard({
         )}
       </div>
 
-      {/* 1등 / 2등 배출 실적 뱃지 */}
+      {/* 1등 / 2등 배출 실적 또는 실시간 판매점 뱃지 */}
       <div className="mt-3 flex items-center gap-2 flex-wrap text-xs">
-        <Badge
-          variant="secondary"
-          className="bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800 font-bold gap-1 text-[11px]"
-        >
-          <Trophy className="w-3 h-3 text-amber-500 fill-amber-500" />
-          1등 {store.firstPrizeCount}회
-        </Badge>
-        {store.secondPrizeCount > 0 && (
+        {store.isRealtimePlace ? (
           <Badge
-            variant="outline"
-            className="text-[11px] font-semibold text-muted-foreground"
+            variant="secondary"
+            className="bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800 font-semibold gap-1 text-[11px]"
           >
-            2등 {store.secondPrizeCount}회
+            <MapPin className="w-3 h-3 text-emerald-500" />
+            카카오맵 실시간 판매점
           </Badge>
+        ) : (
+          <>
+            <Badge
+              variant="secondary"
+              className="bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800 font-bold gap-1 text-[11px]"
+            >
+              <Trophy className="w-3 h-3 text-amber-500 fill-amber-500" />
+              1등 {store.firstPrizeCount}회
+            </Badge>
+            {store.secondPrizeCount > 0 && (
+              <Badge
+                variant="outline"
+                className="text-[11px] font-semibold text-muted-foreground"
+              >
+                2등 {store.secondPrizeCount}회
+              </Badge>
+            )}
+          </>
         )}
         <span className="text-[11px] text-muted-foreground ml-auto">
           {store.region}
